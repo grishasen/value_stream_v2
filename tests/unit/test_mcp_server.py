@@ -18,6 +18,7 @@ import pytest
 
 from valuestream.ai.chat import TOOL_CHART_KINDS
 from valuestream.mcp import server as mcp_server
+from valuestream.mcp import skill_files
 from valuestream.query import AggregateNotReadyError
 from valuestream.reporting import render as render_module
 
@@ -55,6 +56,23 @@ def _build(workspace: Path, *, enable_sql: bool = False, render_dir: Path | None
     finally:
         mcp_server._server_class = original
     return captured["server"]
+
+
+def _a_metric_with_a_dimension(workspace: Path) -> dict[str, str]:
+    """Pick a demo metric that has several values of a business dimension."""
+
+    server = _build(workspace)
+    time_axes = {"Day", "Week", "Month", "Quarter", "Year"}
+    for entry in server._tool_manager.get_tool("metric_list").fn(limit=500)["metrics"]:
+        dimensions = [name for name in entry["dimensions"] if name not in time_axes]
+        if entry["kind"] != "formula" or "Day" not in entry["dimensions"] or not dimensions:
+            continue
+        rows = server._tool_manager.get_tool("metric_query").fn(
+            entry["name"], group_by=[dimensions[0]]
+        )
+        if isinstance(rows, dict) and rows["row_count"] > 1:
+            return {"name": entry["name"], "dimension": dimensions[0]}
+    raise AssertionError("demo workspace has no formula metric with a multi-valued dimension")
 
 
 def _error(result: Any) -> dict[str, Any]:
@@ -275,6 +293,70 @@ def test_resources_and_prompts_are_registered() -> None:
     assert "valuestream://catalog" in resources
     assert "valuestream://dashboards" in resources
     assert {"explore_workspace", "starter_questions"} <= prompts
+
+
+@pytest.mark.unit
+def test_query_server_tells_clients_to_requery_instead_of_recalculating() -> None:
+    server = _build(DEMO_WS)
+
+    assert "call metric_query again" in server.instructions
+    resources = {str(resource.uri) for resource in server._resource_manager.list_resources()}
+    assert "skill://valuestream-analytics/SKILL.md" in resources
+    assert "skill://valuestream-catalog-authoring/SKILL.md" not in resources
+
+
+@pytest.mark.unit
+def test_multi_row_results_carry_a_rollup_note_and_single_values_do_not(
+    demo_workspace: Path,
+) -> None:
+    query = _build(demo_workspace)._tool_manager.get_tool("metric_query").fn
+    metric = _a_metric_with_a_dimension(demo_workspace)
+
+    total = query(metric["name"])
+    broken_down = query(metric["name"], group_by=[metric["dimension"]])
+
+    assert total["row_count"] == 1
+    assert "rollup" not in total
+    assert broken_down["row_count"] > 1
+    assert "fewer group_by columns" in broken_down["rollup"]
+
+
+@pytest.mark.unit
+def test_top_n_within_ranks_inside_each_group(demo_workspace: Path) -> None:
+    query = _build(demo_workspace)._tool_manager.get_tool("metric_query").fn
+    metric = _a_metric_with_a_dimension(demo_workspace)
+
+    ranked = query(
+        metric["name"],
+        group_by=[metric["dimension"], "Day"],
+        grain="daily",
+        top_n=1,
+        top_n_within=[metric["dimension"]],
+        limit=500,
+    )
+    groups = [row[metric["dimension"]] for row in ranked["rows"]]
+
+    assert len(groups) == len(set(groups)) > 1
+
+
+@pytest.mark.unit
+def test_repo_skill_copies_match_the_packaged_skills() -> None:
+    for name in skill_files.SKILL_NAMES:
+        for client_dir in (".agents", ".claude"):
+            copy = REPO_ROOT / client_dir / "skills" / name / "SKILL.md"
+            assert copy.read_bytes() == skill_files.skill_bytes(name), (
+                f"{copy} is stale; run `valuestream install-skills .`"
+            )
+
+
+@pytest.mark.unit
+def test_install_skills_writes_each_client_directory_once(tmp_path: Path) -> None:
+    written = skill_files.install_skills(tmp_path, ("codex", "agents", "opencode"))
+
+    assert {path.relative_to(tmp_path).parts[0] for path in written} == {".agents", ".opencode"}
+    assert len(written) == 2 * len(skill_files.SKILL_NAMES)
+    with pytest.raises(ValueError, match="Unknown client"):
+        skill_files.install_skills(tmp_path, ("cursor",))
 
 
 @pytest.mark.unit

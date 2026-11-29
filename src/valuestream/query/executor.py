@@ -792,7 +792,8 @@ def _with_prior_period_comparison(
     if time_column is None:
         raise ValueError(
             "compare='prior_period' requires a time-bucketed query; "
-            "ask for a Day/Month/Quarter/Year time axis"
+            "ask for a Day/Month/Quarter/Year time axis, for example "
+            "grain='monthly' with group_by=['Month']"
         )
     dimensions = [column for column in group_columns if column != time_column]
     value_columns = [

@@ -106,7 +106,7 @@ non-loopback bind.
 | Tool | Purpose |
 |---|---|
 | `metric_list` | List metrics, dimensions, query time axes, and supported charts. Narrow with `search`, `processor`, or `dashboard`; `detail="full"` adds prose and configuration |
-| `metric_query` | Query metric rows through `query_metric` (operator filters, having, order_by, top_n, compare, quantile suite) |
+| `metric_query` | Query metric rows through `query_metric` (operator filters, having, order_by, top_n, top_n_within, compare, quantile suite) |
 | `metric_chart_query` | Query metric rows and return an explicit validated chart spec, plus `requested` and `warnings` |
 | `dashboard_list` | List authored dashboards, pages, page filters, and tiles with their chart specs |
 | `tile_query` | Run one authored tile exactly as the report page runs it |
@@ -116,6 +116,49 @@ non-loopback bind.
 | `freshness_get` | Return metric freshness metadata |
 | `sql_schema` | List governed DuckDB tables/views and their non-masked columns (only with `--enable-sql`) |
 | `sql_query` | Run one governed read-only SELECT over aggregate views and metric exports (only with `--enable-sql`) |
+
+### Server-side results, not client arithmetic
+
+Metric values come from aggregate states, and most cannot be combined from
+returned rows: per-channel distinct counts do not add up to the overall count,
+daily rates do not average to a monthly rate, and quantiles or ROC AUC cannot be
+merged at all. The server therefore steers clients to ask again instead of
+recalculating:
+
+- Every server sends `instructions` that tell the client to report only tool
+  results and to re-query with a different `group_by`, `grain`, `start`/`end`
+  or `compare` for totals, coarser breakdowns and period change.
+- `metric_query`, `metric_chart_query` and `tile_query` add a `rollup` note to
+  any result with more than one row, naming the call that returns the total.
+- `metric_query` accepts `top_n_within` for top N per group, so per-group
+  ranking does not need client-side sorting.
+- The `sql_query` description states that SQL bypasses metric definitions and is
+  for questions the metric tools cannot express.
+- The `valuestream-analytics` skill carries the full workflow. See
+  [Agent skills](#agent-skills).
+
+### Agent skills
+
+Two skills are packaged under `src/valuestream/mcp/skills/` in the Agent Skills
+layout (`<name>/SKILL.md` with `name` and `description` frontmatter):
+
+| Skill | Served when | Purpose |
+|---|---|---|
+| `valuestream-analytics` | always | Answer metric, KPI, tile and chart questions through the query tools |
+| `valuestream-catalog-authoring` | `--enable-authoring` | Create or edit a catalog from a sample |
+
+The server advertises `io.modelcontextprotocol/skills`. Discover the skills with
+`skills/list`, retrieve a manifest with `skills/get`, and read the instructions
+with `resources/read` at `skill://<name>/SKILL.md`. Clients supporting only MCP
+tools get the same rules in short form from the server instructions and tool
+descriptions.
+
+Clients that load skills from the project directory use copies of the same
+files. This repository tracks them in `.claude/skills/` (Claude Code) and
+`.agents/skills/` (Codex, OpenCode and other Agent Skills clients). For another
+project, write them with [`valuestream install-skills`](cli.md#install-skills).
+Edit only the packaged files and rerun the command; a unit test fails when a
+tracked copy differs.
 
 ### Optional catalog authoring
 
@@ -139,12 +182,9 @@ aggregate readiness separately after apply. See the [bootstrap workflow](../guid
 | `catalog_draft_apply` | Requires that review token and user authorization. Rechecks validation, sample fingerprint, and catalog/AI file hash; writes all catalog sections in the shared rollback-protected workspace transaction. Returns provenance config hash and `requires_data_run`; never starts ingestion |
 | `catalog_draft_discard` | Releases the in-memory draft without altering workspace files |
 
-The authoring server advertises `io.modelcontextprotocol/skills`. Discover
-`valuestream-catalog-authoring` with `skills/list`, retrieve its manifest with
-`skills/get`, and read its instructions with `resources/read` at
-`skill://valuestream-catalog-authoring/SKILL.md`. OpenCode can also load the
-same instructions from the repository's project skills. Clients supporting only
-MCP tools can follow server instructions and call `catalog_authoring_help`.
+The authoring server adds `valuestream-catalog-authoring` to the
+[agent skills](#agent-skills). Clients supporting only MCP tools can follow
+server instructions and call `catalog_authoring_help`.
 
 Use help topic `template` to list named templates and inspect their default
 bindings. Both templates group by day and the column bound to `channel`, which

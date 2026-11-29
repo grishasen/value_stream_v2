@@ -33,6 +33,7 @@ from valuestream.mcp.contracts import (
     MetricPayload,
     TilePayload,
 )
+from valuestream.mcp.skill_files import ANALYTICS_SKILL, AUTHORING_SKILL
 from valuestream.query import AggregateNotReadyError, query_metric_result
 from valuestream.reporting.kpi import kpi_bundle
 from valuestream.reporting.manifest import dashboard_manifest, resolve_tile
@@ -93,6 +94,33 @@ def _server_class() -> Any:
             f"The installed `mcp` SDK exposes neither MCPServer nor FastMCP: {exc}"
         ) from exc
 
+
+QUERY_INSTRUCTIONS = (
+    "Report only figures that a Value Stream tool returned for exactly the question asked. "
+    "Metrics are derived on the server from aggregate states, and rates, distinct counts, "
+    "quantiles and model-quality values cannot be combined from returned rows. For a total, "
+    "a coarser breakdown or another period, call metric_query again with different group_by, "
+    "grain, start/end or compare arguments in place of summing, averaging or dividing rows. "
+    "Use order_by, top_n, top_n_within and having for ranking and thresholds. For a question "
+    "about a report, card or chart, call dashboard_list, then kpi_query or tile_query. "
+    "Aggregate files in the workspace are storage, not an interface. "
+    "The valuestream-analytics skill at skill://valuestream-analytics/SKILL.md has the full "
+    "workflow."
+)
+
+_ROLLUP_NOTE = (
+    "Each row is the final value for its group. Rates, distinct counts, quantiles and "
+    "model-quality values are not additive, so do not sum, average or divide these rows. "
+)
+_METRIC_ROLLUP = _ROLLUP_NOTE + (
+    "For a total or a coarser breakdown call {tool} again with fewer group_by columns "
+    '(none for the overall value); for period change use compare="prior_period" on a '
+    "daily or monthly trend."
+)
+_TILE_ROLLUP = _ROLLUP_NOTE + (
+    "For a total or another breakdown of this tile's metric call metric_query with the "
+    "group_by you need and the applied_filters shown here."
+)
 
 _SQL_TOOLS = frozenset({"sql_query", "sql_schema"})
 
@@ -246,15 +274,21 @@ def create_server(  # noqa: PLR0915 - one function body per registered tool
     catalog_cache = CatalogCache(workspace)
     if not enable_authoring or any((workspace / "catalog").glob("*.yaml")):
         catalog_cache.get()  # fail fast for partial/invalid catalogs
+    instructions = QUERY_INSTRUCTIONS
+    skills = [ANALYTICS_SKILL]
     if enable_authoring:
         from valuestream.mcp.authoring_help import AUTHORING_INSTRUCTIONS  # noqa: PLC0415
-        from valuestream.mcp.catalog_skill import CatalogSkill  # noqa: PLC0415
 
-        mcp = server_cls(
-            "Value Stream", instructions=AUTHORING_INSTRUCTIONS, extensions=[CatalogSkill()]
-        )
+        instructions = f"{AUTHORING_INSTRUCTIONS} {QUERY_INSTRUCTIONS}"
+        skills.append(AUTHORING_SKILL)
+    try:
+        from valuestream.mcp.catalog_skill import PackagedSkills  # noqa: PLC0415
+    except ImportError:  # pragma: no cover - SDK 1.x has no extension API
+        mcp = server_cls("Value Stream", instructions=instructions)
     else:
-        mcp = server_cls("Value Stream")
+        mcp = server_cls(
+            "Value Stream", instructions=instructions, extensions=[PackagedSkills(skills)]
+        )
     annotations = import_module("mcp.types").ToolAnnotations
     read_only = annotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False)
     rendering = annotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
@@ -333,6 +367,7 @@ def create_server(  # noqa: PLR0915 - one function body per registered tool
         order_by: list[str] | None = None,
         top_n: int | None = None,
         top_n_by: str | None = None,
+        top_n_within: list[str] | None = None,
         compare: str | None = None,
         include_quantile_suite: bool = False,
         include_curves: bool = False,
@@ -340,15 +375,22 @@ def create_server(  # noqa: PLR0915 - one function body per registered tool
         limit: Annotated[int, Field(ge=1, le=500)] = 100,
         offset: Annotated[int, Field(ge=0)] = 0,
     ) -> MetricPayload:
-        """Query metric rows through the governed aggregate query layer.
+        """Return a metric computed by the server for the requested breakdown.
+
+        Each row is final for its group, and rows cannot be re-aggregated by
+        the caller: for an overall value omit `group_by`, for a coarser
+        breakdown drop a column, for another period set `start`/`end`. `grain`
+        is "summary" for all-time values, or "daily"/"monthly" for a trend
+        grouped by Day/Month (see the metric's time_axes in metric_list).
 
         Filter values may be scalars, lists, or operator objects such as
         {"op": ">=", "value": 3} or {"op": "not_in", "values": [...]}.
         `having` applies the same operator objects to metric output columns
         after aggregation. `order_by` accepts column names with an optional
         "-" prefix for descending. `top_n` keeps the largest rows by
-        `top_n_by`. `compare="prior_period"` adds *_prev/*_delta/*_pct_change
-        columns over the time axis. Set `include_curves` only when you need
+        `top_n_by`, per group of `top_n_within` columns when given.
+        `compare="prior_period"` adds *_prev/*_delta/*_pct_change columns to
+        a daily or monthly trend. Set `include_curves` only when you need
         the full roc/pr point arrays — they are large. Set
         `provenance="full"` to include every contributing chunk id. Use
         metric_chart_query for chart requests so chart parameters are explicit.
@@ -384,6 +426,7 @@ def create_server(  # noqa: PLR0915 - one function body per registered tool
                 order_by=order_by or [],
                 top_n=top_n,
                 top_n_by=top_n_by,
+                top_n_within=top_n_within,
                 compare=compare,
                 include_quantile_suite=include_quantile_suite,
                 include_curve_columns=include_curves,
@@ -411,6 +454,7 @@ def create_server(  # noqa: PLR0915 - one function body per registered tool
                 "columns": clipped.columns,
                 "provenance": _provenance_payload(result.provenance, provenance),
                 "rows": clipped.to_dicts(),
+                **_rollup(frame.height, _METRIC_ROLLUP.format(tool="metric_query")),
             }
 
         return cast(MetricPayload, _guarded("metric_query", run))
@@ -566,6 +610,7 @@ def create_server(  # noqa: PLR0915 - one function body per registered tool
                 "query": result.query_summary,
                 "freshness": result.freshness,
                 "rows": rows.to_dicts(),
+                **_rollup(result.row_count, _METRIC_ROLLUP.format(tool="metric_query")),
                 "rendering_instruction": (
                     "Render using chart.x, chart.y, chart.color, and chart.facet_col exactly as "
                     "returned. When warnings is non-empty the spec differs from what was "
@@ -710,6 +755,7 @@ def create_server(  # noqa: PLR0915 - one function body per registered tool
                 "columns": clipped.columns,
                 "masked_columns": masked,
                 "rows": clipped.to_dicts(),
+                **_rollup(rows.height, _TILE_ROLLUP),
                 "freshness": freshness_label(
                     metric_freshness(
                         workspace, catalog, tile.metric, grain=grain_for_tile(tile_dict)
@@ -862,7 +908,11 @@ def create_server(  # noqa: PLR0915 - one function body per registered tool
         def sql_query(sql: str, limit: int = 200) -> dict[str, Any]:
             """Run one governed read-only SELECT over the aggregate DuckDB views.
 
-            Use sql_schema first to discover table names and columns. DDL/DML,
+            Prefer metric_query, tile_query and kpi_query: they return the
+            catalog's metric definitions, while SQL over aggregate tables
+            bypasses them and cannot merge sketch or digest states. Use SQL
+            only for a question those tools cannot express, and say so in the
+            answer. Use sql_schema first to discover table names and columns. DDL/DML,
             multiple statements, comments, and file/catalog functions are rejected.
             """
 
@@ -970,7 +1020,7 @@ def create_server(  # noqa: PLR0915 - one function body per registered tool
             f"these dashboards: {dashboards}. Start with dashboard_list to see the authored "
             "pages and tiles, then use tile_query or kpi_query to read a specific chart, or "
             "metric_list(search=...) to find a metric by name. Report the freshness that comes "
-            "back with the numbers."
+            "back with the numbers. " + QUERY_INSTRUCTIONS
         )
 
     @mcp.prompt(
@@ -1182,6 +1232,12 @@ def _partition_tile_filters(
         key: value for key, value in applied.items() if key in authored and value != authored[key]
     }
     return {**applied, **authored}, tuple(ignored), overridden
+
+
+def _rollup(total: int, note: str) -> dict[str, str]:
+    """Tell the caller how to get totals from the server when rows could be combined."""
+
+    return {"rollup": note} if total > 1 else {}
 
 
 def _page_metadata(total: int, returned: int, offset: int) -> dict[str, Any]:

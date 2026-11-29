@@ -19,8 +19,12 @@ using the same configuration contracts as AI Configuration Studio.
   instructions by default and provide the full Studio prompt on request.
   The server makes no provider calls and requires no model credentials.
 - Publish one versioned authoring skill in the server package. The MCP Skills
-  extension serves its manifest and Markdown, and the OpenCode project entry
-  points to the same content. Clients can also follow tool-based workflow help.
+  extension serves its manifest and Markdown, and the project skill directories
+  for Claude Code (`.claude/skills/`) and for Codex, OpenCode and other Agent
+  Skills clients (`.agents/skills/`) hold byte-identical copies written by
+  `valuestream install-skills`. Clients can also follow tool-based workflow help.
+  A second packaged skill, `valuestream-analytics`, is served in every mode and
+  covers reading results through the query tools.
 - Materialize named templates on the server from the same catalog fragments
   as the examples. Require approved bindings and validate the entire candidate
   on the bounded sample before advancing its revision. Preview can check the

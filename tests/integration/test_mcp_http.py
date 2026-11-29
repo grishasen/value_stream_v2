@@ -93,7 +93,7 @@ async def test_http_protocol_matches_shared_tools(
             tool.name for tool in await reference.list_tools()
         }
         assert ("sql_query" in {tool.name for tool in listing.tools}) is enable_sql
-        assert len((await client.list_resources()).resources) == 2
+        assert len((await client.list_resources()).resources) == 3
         assert len((await client.list_prompts()).prompts) == 2
         catalog = await client.read_resource("valuestream://catalog")
         assert isinstance(catalog.contents[0], TextResourceContents)

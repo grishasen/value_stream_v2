@@ -30,7 +30,7 @@ async def test_stdio_discovery_errors_and_stateful_rendering(
                 listing = await client.list_tools()
                 assert "chat" not in {tool.name for tool in listing.tools}
                 assert "sql_query" not in {tool.name for tool in listing.tools}
-                assert len((await client.list_resources()).resources) == 2
+                assert len((await client.list_resources()).resources) == 3
                 assert len((await client.list_prompts()).prompts) == 2
                 error = (await client.call_tool("metric_query", {"metric": "missing"})).model_dump(
                     by_alias=True

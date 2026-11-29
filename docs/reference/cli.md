@@ -125,6 +125,28 @@ stateless handling and JSON responses. It is separate from `serve-api`.
 Tools are listed in the [API & MCP reference](api-and-mcp.md); launch and
 connection instructions are in [MCP clients](../guides/users/mcp-clients.md).
 
+## install-skills
+
+```sh
+uv run valuestream install-skills [PROJECT_DIR] [--client claude|codex|agents|opencode]
+```
+
+Copies the packaged agent skills (`valuestream-analytics` and
+`valuestream-catalog-authoring`) into a project so a coding agent opened there
+loads them. `PROJECT_DIR` defaults to the current directory. Existing copies are
+overwritten. The command needs no optional extra.
+
+| `--client` | Directory |
+|---|---|
+| `claude` | `.claude/skills/` |
+| `codex`, `agents` | `.agents/skills/` |
+| `opencode` | `.opencode/skills/` |
+
+The option is repeatable. Without it the command writes `.claude/skills/` and
+`.agents/skills/`. OpenCode also reads both of those, so `--client opencode` is
+needed only for a project that keeps OpenCode skills separate. The skills are
+described in the [API & MCP reference](api-and-mcp.md#agent-skills).
+
 ## serve-api
 
 ```sh

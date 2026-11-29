@@ -21,6 +21,7 @@ from valuestream.config.validate import CatalogIssue, CatalogValidationResult, v
 from valuestream.engine import PipelineRunResult, ledger, probe_source, run_source, run_workspace
 from valuestream.generators import PegaDummyGenerationConfig, generate_pega_dummy_data
 from valuestream.mcp.server import run_stdio as run_mcp_stdio
+from valuestream.mcp.skill_files import CLIENT_SKILL_DIRS, install_skills
 from valuestream.query import query_metric
 from valuestream.store.duckdb_export import export_metric_tables_to_duckdb, metric_export_db_path
 from valuestream.store.duckdb_views import refresh_aggregate_views
@@ -403,6 +404,22 @@ def serve(workspace_dir: str, *, port: int, browser: bool) -> None:
     # Run beside app.py so the packaged .streamlit theme and static webfonts
     # are active even when `valuestream serve` is invoked elsewhere.
     raise SystemExit(subprocess.run(args, check=False, env=env, cwd=app_path.parent).returncode)
+
+
+@main.command("install-skills")
+@click.argument("project_dir", type=click.Path(file_okay=False), default=".")
+@click.option(
+    "--client",
+    "clients",
+    multiple=True,
+    type=click.Choice(sorted(CLIENT_SKILL_DIRS)),
+    help="Agent client to install for (repeatable). Defaults to claude and agents.",
+)
+def install_skills_command(project_dir: str, clients: tuple[str, ...]) -> None:
+    """Copy the packaged agent skills into a project's skill directories."""
+
+    for path in install_skills(project_dir, clients):
+        click.echo(f"wrote {path}")
 
 
 @main.command("serve-mcp")

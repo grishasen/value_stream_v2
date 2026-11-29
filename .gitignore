@@ -65,9 +65,17 @@ site/
 /examples/fat/*
 !/examples/fat/README.md
 !/examples/fat/catalog/
-/.claude/
+# Agent directories stay local except the shared Value Stream skills, which are
+# copies of src/valuestream/mcp/skills written by `valuestream install-skills`.
+/.claude/*
+!/.claude/skills/
+/.claude/skills/*
+!/.claude/skills/valuestream-*/
 /artifacts/
-/.agents/
+/.agents/*
+!/.agents/skills/
+/.agents/skills/*
+!/.agents/skills/valuestream-*/
 /examples/fat/
 /.codegraph/
 /outputs/

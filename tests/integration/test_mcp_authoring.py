@@ -329,9 +329,10 @@ async def test_skill_discovery_and_bound_template(tmp_path: Path, transport: str
         listing = await client.send_request(
             Request(method="skills/list", params=RequestParams()), result_type
         )
-        (entry,) = listing["skills"]
-        name = entry["frontmatter"]["name"]
-        assert name == "valuestream-catalog-authoring"
+        entries = {item["frontmatter"]["name"]: item for item in listing["skills"]}
+        assert set(entries) == {"valuestream-analytics", "valuestream-catalog-authoring"}
+        name = "valuestream-catalog-authoring"
+        entry = entries[name]
         lookup = await client.send_request(
             Request[ReadResourceRequestParams, str](
                 method="skills/get", params=ReadResourceRequestParams(uri=entry["uri"])
@@ -343,8 +344,9 @@ async def test_skill_discovery_and_bound_template(tmp_path: Path, transport: str
         text = resource.contents[0]
         assert isinstance(text, TextResourceContents)
         content = text.text.encode()
-        local = Path(__file__).resolve().parents[2] / ".opencode" / "skills" / name / "SKILL.md"
-        assert local.read_bytes() == content
+        root = Path(__file__).resolve().parents[2]
+        for client_dir in (".agents", ".claude"):
+            assert (root / client_dir / "skills" / name / "SKILL.md").read_bytes() == content
         assert entry["resources"] == [
             {
                 "uri": entry["uri"],
