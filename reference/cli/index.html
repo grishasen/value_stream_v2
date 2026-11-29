@@ -2003,6 +2003,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#install-skills" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        install-skills
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#serve-api" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2637,6 +2648,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#install-skills" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        install-skills
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#serve-api" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2916,6 +2938,39 @@ does not change stdio behavior. HTTP is a single Uvicorn worker with SDK
 stateless handling and JSON responses. It is separate from <code>serve-api</code>.
 Tools are listed in the <a href="../api-and-mcp/">API &amp; MCP reference</a>; launch and
 connection instructions are in <a href="../../guides/users/mcp-clients/">MCP clients</a>.</p>
+<h2 id="install-skills">install-skills<a class="headerlink" href="#install-skills" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code>uv<span class="w"> </span>run<span class="w"> </span>valuestream<span class="w"> </span>install-skills<span class="w"> </span><span class="o">[</span>PROJECT_DIR<span class="o">]</span><span class="w"> </span><span class="o">[</span>--client<span class="w"> </span>claude<span class="p">|</span>codex<span class="p">|</span>agents<span class="p">|</span>opencode<span class="o">]</span>
+</code></pre></div>
+<p>Copies the packaged agent skills (<code>valuestream-analytics</code> and
+<code>valuestream-catalog-authoring</code>) into a project so a coding agent opened there
+loads them. <code>PROJECT_DIR</code> defaults to the current directory. Existing copies are
+overwritten. The command needs no optional extra.</p>
+<table>
+<thead>
+<tr>
+<th><code>--client</code></th>
+<th>Directory</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>claude</code></td>
+<td><code>.claude/skills/</code></td>
+</tr>
+<tr>
+<td><code>codex</code>, <code>agents</code></td>
+<td><code>.agents/skills/</code></td>
+</tr>
+<tr>
+<td><code>opencode</code></td>
+<td><code>.opencode/skills/</code></td>
+</tr>
+</tbody>
+</table>
+<p>The option is repeatable. Without it the command writes <code>.claude/skills/</code> and
+<code>.agents/skills/</code>. OpenCode also reads both of those, so <code>--client opencode</code> is
+needed only for a project that keeps OpenCode skills separate. The skills are
+described in the <a href="../api-and-mcp/#agent-skills">API &amp; MCP reference</a>.</p>
 <h2 id="serve-api">serve-api<a class="headerlink" href="#serve-api" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code>uv<span class="w"> </span>run<span class="w"> </span>valuestream<span class="w"> </span>serve-api<span class="w"> </span>WORKSPACE<span class="w"> </span><span class="o">[</span>--host<span class="w"> </span>H<span class="o">]</span><span class="w"> </span><span class="o">[</span>--port<span class="w"> </span>N<span class="o">]</span><span class="w"> </span><span class="o">[</span>--token<span class="w"> </span>T<span class="o">]</span><span class="w"> </span><span class="o">[</span>--enable-sql<span class="o">]</span>
 </code></pre></div>

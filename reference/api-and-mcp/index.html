@@ -2217,6 +2217,28 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#server-side-results-not-client-arithmetic" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Server-side results, not client arithmetic
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#agent-skills" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Agent skills
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#optional-catalog-authoring" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2677,6 +2699,28 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#server-side-results-not-client-arithmetic" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Server-side results, not client arithmetic
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#agent-skills" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Agent skills
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#optional-catalog-authoring" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2922,15 +2966,15 @@ non-loopback bind.</p>
 <tbody>
 <tr>
 <td><code>metric_list</code></td>
-<td>List metrics, dimensions, query time axes, and supported charts. Narrow with <code>search</code>, <code>processor</code>, or <code>dashboard</code>; <code>detail="full"</code> adds prose and configuration</td>
+<td>List metrics, dimensions, query time axes, the <code>additive</code> flag, and supported charts. Narrow with <code>search</code>, <code>processor</code>, or <code>dashboard</code>; <code>detail="full"</code> adds prose and configuration</td>
 </tr>
 <tr>
 <td><code>metric_query</code></td>
-<td>Query metric rows through <code>query_metric</code> (operator filters, having, order_by, top_n, compare, quantile suite)</td>
+<td>Query metric rows through <code>query_metric</code> (operator filters, having, order_by, top_n, top_n_within, compare, quantile suite), optionally with <code>include_total</code> and <code>share_of_total</code></td>
 </tr>
 <tr>
 <td><code>metric_chart_query</code></td>
-<td>Query metric rows and return an explicit validated chart spec, plus <code>requested</code> and <code>warnings</code></td>
+<td>Query metric rows and return an explicit validated chart spec, plus <code>requested</code> and <code>warnings</code>. Accepts <code>top_n_within</code></td>
 </tr>
 <tr>
 <td><code>dashboard_list</code></td>
@@ -2966,6 +3010,74 @@ non-loopback bind.</p>
 </tr>
 </tbody>
 </table>
+<h3 id="server-side-results-not-client-arithmetic">Server-side results, not client arithmetic<a class="headerlink" href="#server-side-results-not-client-arithmetic" title="Permanent link">&para;</a></h3>
+<p>Metric values come from aggregate states, and most cannot be combined from
+returned rows: per-channel distinct counts do not add up to the overall count,
+daily rates do not average to a monthly rate, and quantiles or ROC AUC cannot be
+merged at all. The server therefore steers clients to ask again instead of
+recalculating:</p>
+<ul>
+<li>Every server sends <code>instructions</code> that tell the client to report only tool
+  results and to re-query with a different <code>group_by</code>, <code>grain</code>, <code>start</code>/<code>end</code>
+  or <code>compare</code> for totals, coarser breakdowns and period change.</li>
+<li><code>metric_list</code> reports <code>additive</code> per metric. It is true only for a formula
+  that is a linear combination of non-distinct count and sum states on a
+  <code>binary_outcome</code>, <code>numeric_distribution</code> or <code>score_distribution</code> processor.
+  Every other metric is reported as not additive, including counts on
+  processors that keep per-entity or per-period state.</li>
+<li><code>metric_query</code> with <code>include_total=true</code> returns <code>total</code> next to the rows:
+  the same metric, filters and dates with no <code>group_by</code>, computed at summary
+  grain. <code>having</code>, <code>top_n</code> and paging do not change it.</li>
+<li><code>metric_query</code> with <code>share_of_total=true</code> adds a <code>&lt;output&gt;_share</code> column, each
+  row's value over that total. It is rejected for a metric that is not additive,
+  with a message pointing to <code>include_total</code>.</li>
+<li><code>metric_query</code>, <code>metric_chart_query</code> and <code>tile_query</code> add a <code>rollup</code> note to
+  any result with more than one row. For a metric query the note names the
+  metric, says whether it is additive, and names the arguments that return the
+  total. <code>metric_query</code> also returns <code>additive</code> with every result.</li>
+<li><code>metric_query</code> and <code>metric_chart_query</code> accept <code>top_n_within</code> for top N per
+  group, so per-group ranking does not need client-side sorting. Its columns
+  must be in <code>group_by</code> or be the chart's time axis.</li>
+<li>The <code>sql_query</code> description states that SQL bypasses metric definitions and is
+  for questions the metric tools cannot express.</li>
+<li>The <code>valuestream-analytics</code> skill carries the full workflow. See
+  <a href="#agent-skills">Agent skills</a>.</li>
+</ul>
+<h3 id="agent-skills">Agent skills<a class="headerlink" href="#agent-skills" title="Permanent link">&para;</a></h3>
+<p>Two skills are packaged under <code>src/valuestream/mcp/skills/</code> in the Agent Skills
+layout (<code>&lt;name&gt;/SKILL.md</code> with <code>name</code> and <code>description</code> frontmatter):</p>
+<table>
+<thead>
+<tr>
+<th>Skill</th>
+<th>Served when</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>valuestream-analytics</code></td>
+<td>always</td>
+<td>Answer metric, KPI, tile and chart questions through the query tools</td>
+</tr>
+<tr>
+<td><code>valuestream-catalog-authoring</code></td>
+<td><code>--enable-authoring</code></td>
+<td>Create or edit a catalog from a sample</td>
+</tr>
+</tbody>
+</table>
+<p>The server advertises <code>io.modelcontextprotocol/skills</code>. Discover the skills with
+<code>skills/list</code>, retrieve a manifest with <code>skills/get</code>, and read the instructions
+with <code>resources/read</code> at <code>skill://&lt;name&gt;/SKILL.md</code>. Clients supporting only MCP
+tools get the same rules in short form from the server instructions and tool
+descriptions.</p>
+<p>Clients that load skills from the project directory use copies of the same
+files. This repository tracks them in <code>.claude/skills/</code> (Claude Code) and
+<code>.agents/skills/</code> (Codex, OpenCode and other Agent Skills clients). For another
+project, write them with <a href="../cli/#install-skills"><code>valuestream install-skills</code></a>.
+Edit only the packaged files and rerun the command; a unit test fails when a
+tracked copy differs.</p>
 <h3 id="optional-catalog-authoring">Optional catalog authoring<a class="headerlink" href="#optional-catalog-authoring" title="Permanent link">&para;</a></h3>
 <p>These tools are registered only with <code>--enable-authoring</code>, on both transports.
 An absent workspace or an existing directory without catalog files can start
@@ -3026,12 +3138,9 @@ aggregate readiness separately after apply. See the <a href="../../guides/users/
 </tr>
 </tbody>
 </table>
-<p>The authoring server advertises <code>io.modelcontextprotocol/skills</code>. Discover
-<code>valuestream-catalog-authoring</code> with <code>skills/list</code>, retrieve its manifest with
-<code>skills/get</code>, and read its instructions with <code>resources/read</code> at
-<code>skill://valuestream-catalog-authoring/SKILL.md</code>. OpenCode can also load the
-same instructions from the repository's project skills. Clients supporting only
-MCP tools can follow server instructions and call <code>catalog_authoring_help</code>.</p>
+<p>The authoring server adds <code>valuestream-catalog-authoring</code> to the
+<a href="#agent-skills">agent skills</a>. Clients supporting only MCP tools can follow
+server instructions and call <code>catalog_authoring_help</code>.</p>
 <p>Use help topic <code>template</code> to list named templates and inspect their default
 bindings. Both templates group by day and the column bound to <code>channel</code>, which
 can also be a region. For string dates supply the observed format (the default
