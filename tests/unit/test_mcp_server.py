@@ -340,6 +340,90 @@ def test_top_n_within_ranks_inside_each_group(demo_workspace: Path) -> None:
 
 
 @pytest.mark.unit
+def test_metric_list_marks_counts_additive_and_rates_not() -> None:
+    listing = _build(DEMO_WS)._tool_manager.get_tool("metric_list").fn(limit=500)
+    additive = {entry["name"]: entry["additive"] for entry in listing["metrics"]}
+
+    assert additive["VS_Interactions"] is True
+    assert additive["VS_Engagement_Rate"] is False
+    assert "additive" in listing["query_features"]
+
+
+@pytest.mark.unit
+def test_metrics_marked_additive_really_add_up(demo_workspace: Path) -> None:
+    server = _build(demo_workspace)
+    query = server._tool_manager.get_tool("metric_query").fn
+    listing = server._tool_manager.get_tool("metric_list").fn(limit=500)
+    checked = 0
+    for entry in listing["metrics"]:
+        if not entry["additive"]:
+            continue
+        total = query(entry["name"])
+        if not isinstance(total, dict):  # aggregates for this processor are not built
+            continue
+        expected = total["rows"][0][entry["outputs"][0]]
+        for dimension in ("Channel", "Month"):
+            if dimension not in entry["dimensions"]:
+                continue
+            grain = "monthly" if dimension == "Month" else "summary"
+            rows = query(entry["name"], group_by=[dimension], grain=grain, limit=500)["rows"]
+            assert sum(row[entry["outputs"][0]] or 0 for row in rows) == pytest.approx(expected)
+            checked += 1
+    assert checked
+
+
+@pytest.mark.unit
+def test_include_total_returns_the_server_total_with_the_breakdown(
+    demo_workspace: Path,
+) -> None:
+    query = _build(demo_workspace)._tool_manager.get_tool("metric_query").fn
+
+    overall = query("VS_Engagement_Rate")["rows"][0]
+    broken_down = query("VS_Engagement_Rate", group_by=["Channel"], include_total=True)
+
+    assert broken_down["row_count"] > 1
+    assert broken_down["additive"] is False
+    assert broken_down["total"] == overall
+    assert "rollup" not in broken_down
+
+
+@pytest.mark.unit
+def test_share_of_total_is_computed_for_additive_metrics_only(demo_workspace: Path) -> None:
+    query = _build(demo_workspace)._tool_manager.get_tool("metric_query").fn
+
+    shares = query("VS_Interactions", group_by=["Channel"], share_of_total=True)
+    refused = _error(query("VS_Engagement_Rate", group_by=["Channel"], share_of_total=True))
+
+    assert "VS_Interactions_share" in shares["columns"]
+    assert sum(row["VS_Interactions_share"] for row in shares["rows"]) == pytest.approx(1.0)
+    assert shares["total"]["VS_Interactions"] == pytest.approx(
+        sum(row["VS_Interactions"] for row in shares["rows"])
+    )
+    assert "include_total=true" in refused["message"]
+
+
+@pytest.mark.unit
+def test_chart_query_ranks_within_each_group(demo_workspace: Path) -> None:
+    chart = _build(demo_workspace)._tool_manager.get_tool("metric_chart_query").fn
+    arguments: dict[str, Any] = {
+        "metric": "VS_Interactions",
+        "chart_kind": "bar",
+        "x": "Issue",
+        "y": "VS_Interactions",
+        "group_by": ["Channel", "Issue"],
+        "color": "Channel",
+        "top_n": 1,
+    }
+
+    ranked = chart(**arguments, top_n_within=["Channel"])
+    channels = [row["Channel"] for row in ranked["rows"]]
+    refused = _error(chart(**arguments, top_n_within=["Name"]))
+
+    assert len(channels) == len(set(channels)) > 1
+    assert "must also be in group_by" in refused["message"]
+
+
+@pytest.mark.unit
 def test_repo_skill_copies_match_the_packaged_skills() -> None:
     for name in skill_files.SKILL_NAMES:
         for client_dir in (".agents", ".claude"):

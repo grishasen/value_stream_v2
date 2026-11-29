@@ -105,9 +105,9 @@ non-loopback bind.
 
 | Tool | Purpose |
 |---|---|
-| `metric_list` | List metrics, dimensions, query time axes, and supported charts. Narrow with `search`, `processor`, or `dashboard`; `detail="full"` adds prose and configuration |
-| `metric_query` | Query metric rows through `query_metric` (operator filters, having, order_by, top_n, top_n_within, compare, quantile suite) |
-| `metric_chart_query` | Query metric rows and return an explicit validated chart spec, plus `requested` and `warnings` |
+| `metric_list` | List metrics, dimensions, query time axes, the `additive` flag, and supported charts. Narrow with `search`, `processor`, or `dashboard`; `detail="full"` adds prose and configuration |
+| `metric_query` | Query metric rows through `query_metric` (operator filters, having, order_by, top_n, top_n_within, compare, quantile suite), optionally with `include_total` and `share_of_total` |
+| `metric_chart_query` | Query metric rows and return an explicit validated chart spec, plus `requested` and `warnings`. Accepts `top_n_within` |
 | `dashboard_list` | List authored dashboards, pages, page filters, and tiles with their chart specs |
 | `tile_query` | Run one authored tile exactly as the report page runs it |
 | `kpi_query` | Return a KPI card's value, comparison delta, period, and sparkline |
@@ -128,10 +128,24 @@ recalculating:
 - Every server sends `instructions` that tell the client to report only tool
   results and to re-query with a different `group_by`, `grain`, `start`/`end`
   or `compare` for totals, coarser breakdowns and period change.
+- `metric_list` reports `additive` per metric. It is true only for a formula
+  that is a linear combination of non-distinct count and sum states on a
+  `binary_outcome`, `numeric_distribution` or `score_distribution` processor.
+  Every other metric is reported as not additive, including counts on
+  processors that keep per-entity or per-period state.
+- `metric_query` with `include_total=true` returns `total` next to the rows:
+  the same metric, filters and dates with no `group_by`, computed at summary
+  grain. `having`, `top_n` and paging do not change it.
+- `metric_query` with `share_of_total=true` adds a `<output>_share` column, each
+  row's value over that total. It is rejected for a metric that is not additive,
+  with a message pointing to `include_total`.
 - `metric_query`, `metric_chart_query` and `tile_query` add a `rollup` note to
-  any result with more than one row, naming the call that returns the total.
-- `metric_query` accepts `top_n_within` for top N per group, so per-group
-  ranking does not need client-side sorting.
+  any result with more than one row. For a metric query the note names the
+  metric, says whether it is additive, and names the arguments that return the
+  total. `metric_query` also returns `additive` with every result.
+- `metric_query` and `metric_chart_query` accept `top_n_within` for top N per
+  group, so per-group ranking does not need client-side sorting. Its columns
+  must be in `group_by` or be the chart's time axis.
 - The `sql_query` description states that SQL bypasses metric definitions and is
   for questions the metric tools cannot express.
 - The `valuestream-analytics` skill carries the full workflow. See

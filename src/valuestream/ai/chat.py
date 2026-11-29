@@ -17,7 +17,7 @@ from valuestream.config import model
 from valuestream.config.report_fields import (
     metric_output_columns as report_output_columns,
 )
-from valuestream.query import query_metric
+from valuestream.query import metric_is_additive, query_metric
 from valuestream.reporting.tiles import join_secondary_metric
 from valuestream.ui.builder import chart_choices_for_metric
 from valuestream.ui.freshness import freshness_label, metric_freshness
@@ -234,6 +234,7 @@ class ChatIntent:
     order_by: list[str] = field(default_factory=list)
     top_n: int | None = None
     top_n_by: str | None = None
+    top_n_within: list[str] = field(default_factory=list)
     compare: str | None = None
     quantiles: bool = False
     clarify: str | None = None
@@ -292,6 +293,10 @@ _QUERY_FEATURES = {
     "having": "same operator specs applied to metric output columns after aggregation",
     "order_by": 'column names, "-" prefix for descending',
     "top_n": "keep the N largest rows by top_n_by (a metric output column)",
+    "additive": (
+        "per metric: true means rows are plain counts or sums that add up across "
+        "dimensions; false means totals must come from another query without the breakdown"
+    ),
     "compare": 'set "prior_period" to add *_prev, *_delta, *_pct_change columns over the time axis',
     "quantiles": "set true to include Median/p25/p75/p90/p95 columns for digest metrics",
 }
@@ -325,6 +330,7 @@ _COMPACT_METRIC_FIELDS = (
     "dimensions",
     "time_axes",
     "outputs",
+    "additive",
     "chart_kinds",
     "tool_chart_kinds",
 )
@@ -384,6 +390,7 @@ def catalog_chat_manifest(
                 "dimensions": list(processor.group_by) if processor is not None else [],
                 "time_axes": _query_time_axes(processor) if processor is not None else [],
                 "outputs": metric_output_columns(metric_name, metric),
+                "additive": metric_is_additive(catalog, metric_name),
                 "chart_kinds": allowed_chart_kinds(catalog, metric_name),
                 "tool_chart_kinds": allowed_tool_chart_kinds(catalog, metric_name),
                 "configuration": _metric_configuration(metric),
@@ -739,9 +746,7 @@ def chart_tile_from_intent(intent: ChatIntent) -> dict[str, Any]:  # noqa: PLR09
         return tile
     if kind == "table":
         selected_output = str(tile.get("metric_output") or intent.metric)
-        tile["columns"] = list(
-            dict.fromkeys([*intent.group_by, selected_output])
-        )
+        tile["columns"] = list(dict.fromkeys([*intent.group_by, selected_output]))
         return tile
     if kind == "scatter":
         tile["x"] = chart.x
@@ -810,9 +815,7 @@ def _with_chart_color(tile: dict[str, Any], chart: ChartIntent) -> dict[str, Any
 
 
 _KIND_TILE_FIELDS: dict[str, Callable[[ChartIntent], dict[str, Any]]] = {
-    "funnel": lambda chart: (
-        {"stages": list(chart.stages), **({"x": chart.x} if chart.x else {})}
-    ),
+    "funnel": lambda chart: ({"stages": list(chart.stages), **({"x": chart.x} if chart.x else {})}),
     "combo": lambda chart: {
         "x": chart.x,
         "secondary_metric": chart.secondary_metric,
@@ -1405,6 +1408,11 @@ def parse_chat_intent(
         order_by=order_by,
         top_n=top_n,
         top_n_by=top_n_by,
+        top_n_within=_normalize_top_n_within(
+            payload.get("top_n_within"), [*group_by, *([time_axis] if time_axis else [])]
+        )
+        if top_n is not None
+        else [],
         compare=compare,
         quantiles=bool(payload.get("quantiles")),
     )
@@ -1464,6 +1472,7 @@ def chart_intent_from_parameters(
     order_by: list[str] | None = None,
     top_n: int | None = None,
     top_n_by: str | None = None,
+    top_n_within: list[str] | None = None,
     compare: str | None = None,
     quantiles: bool = False,
     value_format: str | None = None,
@@ -1493,6 +1502,7 @@ def chart_intent_from_parameters(
         "order_by": order_by or [],
         "top_n": top_n,
         "top_n_by": top_n_by,
+        "top_n_within": top_n_within or [],
         "compare": compare,
         "quantiles": quantiles,
         "grain": None if grain == "summary" else grain,
@@ -1635,6 +1645,7 @@ def execute_chat_intent(
         order_by=intent.order_by,
         top_n=intent.top_n,
         top_n_by=intent.top_n_by,
+        top_n_within=intent.top_n_within,
         compare=intent.compare,
         include_state_columns=chart_kind in _STATEFUL_CHART_KINDS,
         include_quantile_suite=intent.quantiles or chart_kind == "boxplot",
@@ -1779,7 +1790,11 @@ def _resolve_metric_name(value: object, catalog: model.Catalog) -> str:
 
 def _processor_for_metric(catalog: model.Catalog, metric: model.Metric) -> model.Processor:
     processor = next(
-        (candidate for candidate in catalog.processors.processors if candidate.id == metric.processor),
+        (
+            candidate
+            for candidate in catalog.processors.processors
+            if candidate.id == metric.processor
+        ),
         None,
     )
     if processor is None:
@@ -2142,7 +2157,15 @@ def _with_chart_group_by(
     if chart is None:
         return group_by
     out = list(group_by)
-    for candidate in (chart.x, chart.color, chart.facet_col, chart.facet_row, chart.line_dash, chart.theta, *chart.path):
+    for candidate in (
+        chart.x,
+        chart.color,
+        chart.facet_col,
+        chart.facet_row,
+        chart.line_dash,
+        chart.theta,
+        *chart.path,
+    ):
         if candidate is None or _is_time_column(candidate):
             continue
         try:
@@ -2250,6 +2273,19 @@ def _normalize_limit(value: object) -> int:
     if limit is None:
         return 100
     return min(max(limit, 1), _MAX_CHAT_ROWS)
+
+
+def _normalize_top_n_within(value: object, group_by: list[str]) -> list[str]:
+    """Keep per-group ranking columns, which must be part of the breakdown."""
+
+    columns = [str(item) for item in value] if isinstance(value, list | tuple) else []
+    unknown = [column for column in columns if column not in group_by]
+    if unknown:
+        raise ValueError(
+            f"top_n_within column(s) {', '.join(unknown)} must also be in group_by "
+            f"({', '.join(group_by) or 'empty'})"
+        )
+    return columns
 
 
 def _normalize_top_n(value: object) -> int | None:
@@ -2422,6 +2458,8 @@ def _query_summary(intent: ChatIntent) -> str:
         parts.append(f"top_n={intent.top_n!r}")
         if intent.top_n_by:
             parts.append(f"top_n_by={intent.top_n_by!r}")
+        if intent.top_n_within:
+            parts.append(f"top_n_within={intent.top_n_within!r}")
     if intent.compare:
         parts.append(f"compare={intent.compare!r}")
     if intent.quantiles:

@@ -34,7 +34,12 @@ from valuestream.mcp.contracts import (
     TilePayload,
 )
 from valuestream.mcp.skill_files import ANALYTICS_SKILL, AUTHORING_SKILL
-from valuestream.query import AggregateNotReadyError, query_metric_result
+from valuestream.query import (
+    AggregateNotReadyError,
+    metric_is_additive,
+    query_metric_result,
+    with_share_of_total,
+)
 from valuestream.reporting.kpi import kpi_bundle
 from valuestream.reporting.manifest import dashboard_manifest, resolve_tile
 from valuestream.reporting.render import (
@@ -101,6 +106,8 @@ QUERY_INSTRUCTIONS = (
     "quantiles and model-quality values cannot be combined from returned rows. For a total, "
     "a coarser breakdown or another period, call metric_query again with different group_by, "
     "grain, start/end or compare arguments in place of summing, averaging or dividing rows. "
+    "metric_query with include_total=true returns a breakdown and its total together, and "
+    "share_of_total=true adds shares for metrics that metric_list marks additive. "
     "Use order_by, top_n, top_n_within and having for ranking and thresholds. For a question "
     "about a report, card or chart, call dashboard_list, then kpi_query or tile_query. "
     "Aggregate files in the workspace are storage, not an interface. "
@@ -112,10 +119,16 @@ _ROLLUP_NOTE = (
     "Each row is the final value for its group. Rates, distinct counts, quantiles and "
     "model-quality values are not additive, so do not sum, average or divide these rows. "
 )
-_METRIC_ROLLUP = _ROLLUP_NOTE + (
-    "For a total or a coarser breakdown call {tool} again with fewer group_by columns "
-    '(none for the overall value); for period change use compare="prior_period" on a '
-    "daily or monthly trend."
+_NON_ADDITIVE_ROLLUP = (
+    "Each row is the final value for its group. {metric} is not additive, so do not sum, "
+    "average or divide these rows. For the overall value call metric_query with "
+    "include_total=true, or with fewer group_by columns for a coarser breakdown; for period "
+    'change use compare="prior_period" on a daily or monthly trend.'
+)
+_ADDITIVE_ROLLUP = (
+    "{metric} is an additive count or sum, so its rows add up across these groups. "
+    "Let the server do it: metric_query with include_total=true returns the total, and "
+    "share_of_total=true adds each row's share."
 )
 _TILE_ROLLUP = _ROLLUP_NOTE + (
     "For a total or another breakdown of this tile's metric call metric_query with the "
@@ -369,6 +382,8 @@ def create_server(  # noqa: PLR0915 - one function body per registered tool
         top_n_by: str | None = None,
         top_n_within: list[str] | None = None,
         compare: str | None = None,
+        include_total: bool = False,
+        share_of_total: bool = False,
         include_quantile_suite: bool = False,
         include_curves: bool = False,
         provenance: Literal["summary", "full"] = "summary",
@@ -382,6 +397,12 @@ def create_server(  # noqa: PLR0915 - one function body per registered tool
         breakdown drop a column, for another period set `start`/`end`. `grain`
         is "summary" for all-time values, or "daily"/"monthly" for a trend
         grouped by Day/Month (see the metric's time_axes in metric_list).
+
+        `include_total=true` adds `total`: the same metric for the same
+        filters and dates without any breakdown, computed by the server, so a
+        breakdown and its total take one call. `share_of_total=true` also
+        adds a `<output>_share` column (row value over that total) and is
+        accepted only for metrics that metric_list marks `additive`.
 
         Filter values may be scalars, lists, or operator objects such as
         {"op": ">=", "value": 3} or {"op": "not_in", "values": [...]}.
@@ -432,6 +453,33 @@ def create_server(  # noqa: PLR0915 - one function body per registered tool
                 include_curve_columns=include_curves,
             )
             frame = result.rows
+            additive = metric_is_additive(catalog_cache.get(), metric)
+            if share_of_total and not additive:
+                raise ValueError(
+                    f"share_of_total needs an additive count or sum, and {metric!r} is not "
+                    "additive; use include_total=true and report the group value next to "
+                    "the total instead"
+                )
+            totals: dict[str, Any] = {}
+            if include_total or share_of_total:
+                total_row = query_metric_result(
+                    workspace,
+                    metric,
+                    group_by=[],
+                    filters=filters or {},
+                    grain="summary",
+                    start=start,
+                    end=end,
+                    include_quantile_suite=include_quantile_suite,
+                ).rows.to_dicts()
+                totals["total"] = total_row[0] if total_row else None
+                totals["total_scope"] = (
+                    "Same metric, filters and dates with no group_by. having, top_n and "
+                    "paging do not change it."
+                )
+                if share_of_total and totals["total"]:
+                    outputs = [name for name in frame.columns if name in totals["total"]]
+                    frame = with_share_of_total(frame, totals["total"], outputs)
             clipped = frame.slice(offset, max(1, min(int(limit), 500)))
             logger.info(
                 "MCP metric_query completed: metric=%s grain=%s rows=%s returned=%s columns=%s",
@@ -454,7 +502,9 @@ def create_server(  # noqa: PLR0915 - one function body per registered tool
                 "columns": clipped.columns,
                 "provenance": _provenance_payload(result.provenance, provenance),
                 "rows": clipped.to_dicts(),
-                **_rollup(frame.height, _METRIC_ROLLUP.format(tool="metric_query")),
+                "additive": additive,
+                **totals,
+                **({} if totals else _metric_rollup(frame.height, metric, additive)),
             }
 
         return cast(MetricPayload, _guarded("metric_query", run))
@@ -477,6 +527,7 @@ def create_server(  # noqa: PLR0915 - one function body per registered tool
         order_by: list[str] | None = None,
         top_n: int | None = None,
         top_n_by: str | None = None,
+        top_n_within: list[str] | None = None,
         compare: str | None = None,
         value_format: str | None = None,
         chart_fields: dict[str, Any] | None = None,
@@ -491,7 +542,9 @@ def create_server(  # noqa: PLR0915 - one function body per registered tool
         having values may be operator objects such as {"op": ">=", "value": 3}.
         chart_kind must be one of the metric's chart_kinds from metric_list,
         which is rejected with the available list rather than substituted;
-        value_format may be percent/integer/number/currency. When a valid kind
+        value_format may be percent/integer/number/currency. `top_n` keeps the
+        largest rows by `top_n_by`, per group of `top_n_within` columns when
+        given (for example the top 3 actions in each channel). When a valid kind
         needs an axis or colour adjusted, the change is reported in `warnings`
         — compare `chart` with `requested` before describing the result.
 
@@ -549,6 +602,7 @@ def create_server(  # noqa: PLR0915 - one function body per registered tool
                 order_by=order_by or [],
                 top_n=top_n,
                 top_n_by=top_n_by,
+                top_n_within=top_n_within,
                 compare=compare,
                 value_format=value_format,
                 chart_fields=chart_fields,
@@ -610,7 +664,11 @@ def create_server(  # noqa: PLR0915 - one function body per registered tool
                 "query": result.query_summary,
                 "freshness": result.freshness,
                 "rows": rows.to_dicts(),
-                **_rollup(result.row_count, _METRIC_ROLLUP.format(tool="metric_query")),
+                **_metric_rollup(
+                    result.row_count,
+                    result.intent.metric,
+                    metric_is_additive(catalog, result.intent.metric),
+                ),
                 "rendering_instruction": (
                     "Render using chart.x, chart.y, chart.color, and chart.facet_col exactly as "
                     "returned. When warnings is non-empty the spec differs from what was "
@@ -1232,6 +1290,13 @@ def _partition_tile_filters(
         key: value for key, value in applied.items() if key in authored and value != authored[key]
     }
     return {**applied, **authored}, tuple(ignored), overridden
+
+
+def _metric_rollup(total: int, metric: str, additive: bool) -> dict[str, str]:
+    """Say how this metric rolls up, and which call returns the total."""
+
+    note = _ADDITIVE_ROLLUP if additive else _NON_ADDITIVE_ROLLUP
+    return _rollup(total, note.format(metric=metric))
 
 
 def _rollup(total: int, note: str) -> dict[str, str]:
