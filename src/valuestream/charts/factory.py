@@ -353,22 +353,37 @@ def _stacked_area(rows: pl.DataFrame, tile: Mapping[str, Any], *, max_points: in
 def _bar(rows: pl.DataFrame, tile: Mapping[str, Any]) -> go.Figure:
     plotted = _sort_and_limit(rows, tile, default_sort=_field(tile, "y"))
     barmode, barnorm = _bar_mode(tile)
+    category, measure = _field(tile, "x"), _field(tile, "y")
+    horizontal = tile.get("orientation") == "horizontal"
+    colors = None if tile.get("color") else _conditional_colors(plotted, tile)
     fig = px.bar(
         plotted,
-        x=_field(tile, "x"),
-        y=_field(tile, "y"),
+        x=measure if horizontal else category,
+        y=category if horizontal else measure,
+        orientation="h" if horizontal else "v",
+        custom_data=[pl.Series(colors)] if colors else None,
+        text=measure if tile.get("show_values") else None,
         color=tile.get("color"),
         facet_row=_facet_row(tile),
         facet_col=_facet_col(tile),
         barmode=barmode,
         title=str(tile.get("title", "")),
     )
+    if horizontal:
+        fig.update_yaxes(
+            type="category",
+            categoryorder="array",
+            categoryarray=plotted[category].unique(maintain_order=True).to_list(),
+            autorange="reversed",
+        )
+    if tile.get("show_values"):
+        spec = _format_spec(tile) or ",~g"
+        fig.update_traces(texttemplate=f"%{{text:{spec}}}", textposition="auto")
     if barnorm:
         fig.update_layout(barnorm=barnorm)
-    if tile.get("color") in (None, ""):
-        colors = _conditional_colors(plotted, tile)
-        if colors:
-            fig.update_traces(marker_color=colors)
+    if colors:
+        for trace in fig.data:
+            trace.marker.color = [item[0] for item in trace.customdata]
     fig.update_layout(showlegend=bool(tile.get("showlegend", True)))
     return fig
 
@@ -1557,6 +1572,8 @@ def _histogram(
         raise ValueError(f"histogram property {column!r} not present in the metric result")
     if f"{column}_tdigest" in rows.columns:
         return _histogram_from_digest(rows, tile, theme)
+    if tile.get("quantile_lines"):
+        raise ValueError("Histogram percentile lines require a t-digest for the selected property")
     return px.histogram(
         rows,
         x=column,
@@ -2091,7 +2108,11 @@ def _histogram_from_digest(
     bins = _as_int(tile.get("bins")) or 100
 
     for row in rows.iter_rows(named=True):
-        histogram = _tdigest_histogram(row.get(digest_col), bins=bins)
+        payload = row.get(digest_col)
+        if not payload:
+            continue
+        sketch = tdigest.deserialize(payload)
+        histogram = _tdigest_histogram(sketch, bins=bins)
         if histogram is None:
             continue
         bin_edges, bin_counts = histogram
@@ -2122,6 +2143,30 @@ def _histogram_from_digest(
             col=subplot_col,
         )
 
+        for q in sorted(set(tile.get("quantile_lines") or [])):
+            value = float(sketch.get_quantile(q))
+            label = "Median" if q == 0.5 else f"P{q * 100:g}"
+            if color_col:
+                label = f"{legend_key} · {label}"
+            spec = _format_spec(tile) or ".4g"
+            formatted = format(value, spec.lstrip("$"))
+            if spec.startswith("$"):
+                formatted = f"${formatted}"
+            fig.add_vline(
+                x=value,
+                row=subplot_row,
+                col=subplot_col,
+                line_color=(
+                    colorway[color_index % len(colorway)]
+                    if color_col
+                    else _reference_line_color(tile, theme or {})
+                ),
+                line_width=3 if q == 0.5 else 1.5,
+                line_dash="solid" if q == 0.5 else "dash",
+                annotation_text=f"{label} ≈ {formatted}",
+                annotation_position="top" if q == 0.5 else "bottom",
+            )
+
     _add_quantile_box_facet_labels(
         fig,
         row_values=row_values,
@@ -2139,14 +2184,11 @@ def _histogram_from_digest(
 
 
 def _tdigest_histogram(
-    payload: bytes | bytearray | memoryview | None,
+    sketch: tdigest.tdigest_double,
     *,
     bins: int,
     value_range: tuple[float, float] | None = None,
 ) -> tuple[list[float], list[float]] | None:
-    if not payload:
-        return None
-    sketch = tdigest.deserialize(payload)
     if sketch.get_total_weight() == 0:
         return None
     if value_range is None:
@@ -2489,6 +2531,9 @@ def _apply_label_overrides(fig: go.Figure, tile: Mapping[str, Any]) -> None:
     else:
         x_title = _axis_title(tile, "x", "x_axis_title")
         y_title = _axis_title(tile, "y", "y_axis_title")
+    if tile.get("orientation") == "horizontal" and tile.get("chart") == "bar":
+        x_title = _axis_title(tile, "y", "x_axis_title")
+        y_title = _axis_title(tile, "x", "y_axis_title")
     legend_title = _axis_title(tile, "color", "legend_title")
     standoff = _as_int(tile.get("axis_title_standoff"))
     axis_layout: dict[str, Any] = {"automargin": True}
@@ -2806,6 +2851,7 @@ def _apply_goal_lines(fig: go.Figure, tile: Mapping[str, Any], base: str) -> Non
     if raw in (None, "", []):
         return
     default_color = _CHART_INKS[base]["goal_line"]
+    default_axis = "x" if tile.get("orientation") == "horizontal" else "y"
     rules = raw if isinstance(raw, list) else [raw]
     for rule in rules:
         if isinstance(rule, Mapping):
@@ -2813,13 +2859,13 @@ def _apply_goal_lines(fig: go.Figure, tile: Mapping[str, Any], base: str) -> Non
             label = str(rule.get("label", "Goal"))
             color = str(rule.get("color", default_color))
             dash = str(rule.get("dash", "dash"))
-            axis = str(rule.get("axis", "y")).casefold()
+            axis = str(rule.get("axis", default_axis)).casefold()
         else:
             raw_value = rule
             label = "Goal"
             color = default_color
             dash = "dash"
-            axis = "y"
+            axis = default_axis
         value = _as_float(raw_value)
         if value is None:
             continue
@@ -2846,10 +2892,19 @@ def _apply_value_format(fig: go.Figure, tile: Mapping[str, Any]) -> None:
     if value_format is None:
         return
     chart_kind = str(tile.get("chart", ""))
+    if chart_kind == "histogram" and tile.get("quantile_lines"):
+        fig.update_xaxes(tickformat=value_format)
+        fig.update_yaxes(tickformat=".1%")
+        fig.update_traces(
+            hovertemplate=f"%{{x:{value_format}}}<br>mass=%{{y:.2%}}<extra>%{{fullData.name}}</extra>"
+        )
+        return
     if chart_kind in _COLOR_VALUE_CHARTS:
         _apply_color_value_format(fig, value_format)
         return
-    if chart_kind in {"experiment_z_score", "experiment_odds_ratio", "funnel"}:
+    if chart_kind in {"experiment_z_score", "experiment_odds_ratio", "funnel"} or (
+        chart_kind == "bar" and tile.get("orientation") == "horizontal"
+    ):
         # Horizontal statistical/funnel charts carry their numeric value on X
         # and a categorical label on Y. Formatting Y as a number makes Plotly
         # render category names as ``NaN`` in hover labels.
@@ -2889,6 +2944,9 @@ def _apply_period_axis(
     if not ticks:
         return
     tickvals, ticktext = zip(*ticks, strict=True)
+    if tile.get("chart") == "bar" and tile.get("orientation") == "horizontal":
+        fig.update_yaxes(tickmode="array", tickvals=list(tickvals), ticktext=list(ticktext))
+        return
     fig.update_xaxes(
         type="category",
         categoryorder="array",
@@ -3010,7 +3068,7 @@ def _sort_and_limit(
     should_sort = bool(tile.get("sort_by")) or top_n is not None
     out = rows
     if should_sort and sort_by in out.columns:
-        descending = str(tile.get("sort_direction", "desc")).casefold() != "asc"
+        descending = str(tile.get("sort_direction", "desc")).casefold() not in {"asc", "ascending"}
         out = out.sort(sort_by, descending=descending)
     if top_n is not None and top_n > 0:
         out = out.head(top_n)

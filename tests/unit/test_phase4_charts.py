@@ -2056,6 +2056,26 @@ def test_histogram_renders_tdigest_bins_with_facets() -> None:
         },
     )
 
+    marked = render_chart(
+        rows,
+        {
+            "chart": "histogram",
+            "property": "Propensity",
+            "color": "Issue",
+            "facet_row": "Channel",
+            "facet_col": "CustomerType",
+            "quantile_lines": [0.25, 0.5, 0.95],
+        },
+    )
+    assert len(marked.layout.shapes) == rows.height * 3
+    for index, trace in enumerate(marked.data):
+        payload = rows["Propensity_tdigest"][index]
+        for q, shape in zip(
+            [0.25, 0.5, 0.95], marked.layout.shapes[index * 3 : index * 3 + 3], strict=True
+        ):
+            assert shape.xref == trace.xaxis
+            assert shape.x0 == shape.x1 == tdigest.quantile(payload, q)
+    assert not figure.layout.shapes
     assert figure.layout.barmode == "overlay"
     assert len(figure.data) == rows.height
     assert all(trace.type == "bar" for trace in figure.data)
@@ -2487,3 +2507,35 @@ def test_boxplot_requires_one_complete_distribution_suite() -> None:
                 "title": "Distribution",
             },
         )
+
+
+def test_horizontal_ranked_bars_use_measure_axis_and_signed_values() -> None:
+    rows = pl.DataFrame({"Offer": ["B", "A", "C"], "lift": [0.1, -0.2, 0.3]})
+    fig = render_chart(
+        rows,
+        {
+            "chart": "bar",
+            "metric": "lift",
+            "x": "Offer",
+            "sort_by": "lift",
+            "sort_direction": "ascending",
+            "top_n": 2,
+            "orientation": "horizontal",
+            "show_values": True,
+            "value_format": "percent",
+            "goal_line": 0,
+            "conditional_formatting": [
+                {"column": "lift", "operator": "<", "value": 0, "color": "orange"}
+            ],
+        },
+    )
+    trace = fig.data[0]
+    assert trace.orientation == "h"
+    assert list(trace.y) == ["A", "B"]
+    assert list(trace.x) == [-0.2, 0.1]
+    assert trace.marker.color[0] == "orange"
+    assert trace.texttemplate == "%{text:.2%}"
+    assert fig.layout.yaxis.autorange == "reversed"
+    assert fig.layout.yaxis.title.text == "Offer"
+    assert fig.layout.xaxis.tickformat == ".2%"
+    assert fig.layout.shapes[0].x0 == fig.layout.shapes[0].x1 == 0

@@ -282,6 +282,20 @@ dashboards:
       metric_output: Lift
       lower_output: Lift_CI_Low
       upper_output: Lift_CI_High
+    - id: engagement_lift_diverging
+      title: Engagement Lift by Channel
+      metric: VS_ModelControl_Engagement_Compare
+      metric_output: Lift
+      chart: bar
+      x: Channel
+      orientation: horizontal
+      show_values: true
+      sort_by: Lift
+      value_format: percent
+      goal_line: {value: 0, label: No lift}
+      conditional_formatting:
+      - {column: Lift, operator: "<", value: 0, color: "#C65D36"}
+      - {column: Lift, operator: ">=", value: 0, color: "#377EB8"}
     - id: engagement_effect_interval
       title: Absolute Engagement Effect with 95% Confidence Interval
       metric: VS_ModelControl_Engagement_Compare
@@ -413,10 +427,11 @@ dashboards:
       x: Outcome
       color: Channel
     - id: response_time_histogram
-      title: Response Time P95 Histogram
+      title: Response Time Distribution by Outcome
       metric: VS_ResponseTime_Distribution
       chart: histogram
       property: ResponseTime
+      quantile_lines: [0.5, 0.95]
       color: Outcome
     - id: response_time_descriptive_line
       title: Response Time P95 Descriptive Line

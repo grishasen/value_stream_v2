@@ -465,6 +465,11 @@ def test_presentation_resolver_applies_metric_display_defaults() -> None:
     assert resolved["labels"]["CTR"] == "Engagement rate"
     assert resolved["value_format"] == "percent"
     assert resolved["direction"] == "higher_is_better"
+    horizontal = resolve_tile_presentation(
+        catalog, {"chart": "bar", "x": "Channel", "metric": "CTR", "orientation": "horizontal"}
+    )
+    assert horizontal["x_axis_title"].startswith("Engagement rate")
+    assert horizontal["y_axis_title"] == "Channel"
 
 
 @pytest.mark.unit

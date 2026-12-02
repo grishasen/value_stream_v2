@@ -175,6 +175,21 @@ def distribution_property_metrics(
     return property_metrics
 
 
+def histogram_digest_state(catalog: model.Catalog, metric_name: str, prop: str) -> str | None:
+    """Resolve the t-digest returned by the histogram's distribution query."""
+    selected = distribution_property_metrics(catalog, metric_name).get(prop, metric_name)
+    metric = catalog.metrics.metrics.get(selected)
+    if not isinstance(metric, model.DistributionMetric | model.QuantileMetric):
+        return None
+    processor = next((p for p in catalog.processors.processors if p.id == metric.processor), None)
+    if processor is None:
+        return None
+    state = model.effective_processor_states(processor).get(metric.state)
+    if isinstance(state, model.TDigestState) and state.source_column == prop:
+        return metric.state
+    return None
+
+
 def report_field_options(catalog: model.Catalog, metric_name: str) -> list[str]:
     """Return every field a report tile may address for one metric."""
 

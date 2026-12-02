@@ -22,7 +22,7 @@ from valuestream.charts import prepare_table_data, render_chart, table_row_color
 from valuestream.config import model
 from valuestream.query import AggregateNotReadyError
 from valuestream.reporting.kpi import KpiBundle, kpi_bundle
-from valuestream.ui import builder, components, config_help
+from valuestream.ui import builder, components, config_help, forms
 from valuestream.ui.context import ValueStreamContext
 from valuestream.ui.data import (
     FilterCapability,
@@ -122,6 +122,9 @@ ADVANCED_FIELD_KEYS = {
     "y",
 }
 ADVANCED_SETTING_KEYS = {
+    "orientation",
+    "show_values",
+    "quantile_lines",
     "barmode",
     "color_continuous_scale",
     "goal_line",
@@ -1756,7 +1759,7 @@ def _advanced_tile_controls(
         with fields_tab:
             draft = _advanced_field_controls(ctx, base_tile, current, prefix)
         with style_tab:
-            draft = _advanced_style_controls(draft, prefix)
+            draft = _advanced_style_controls(draft, prefix, catalog=ctx.catalog)
         with yaml_tab:
             st.code(yaml.safe_dump(draft, sort_keys=False), language="yaml")
 
@@ -1855,9 +1858,19 @@ def _advanced_field_controls(
 
 
 def _advanced_style_controls(  # noqa: PLR0912, PLR0915
-    draft: dict[str, Any], prefix: str
+    draft: dict[str, Any], prefix: str, *, catalog: model.Catalog | None = None
 ) -> dict[str, Any]:
     out = dict(draft)
+    marks = forms.chart_mark_settings(
+        str(out["chart"]),
+        out,
+        prefix,
+        catalog=catalog,
+        metric=str(out.get("metric", "")),
+        prop=str(out.get("property", "")),
+    )
+    for field in ("orientation", "show_values", "quantile_lines"):
+        _set_optional_field(out, field, marks.get(field))
     value_format_key = f"{prefix}_value_format"
     value_format_index = _widget_option_index(
         value_format_key,

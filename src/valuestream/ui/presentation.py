@@ -70,8 +70,9 @@ def resolve_tile_presentation(  # noqa: PLR0912
     x = out.get("x")
     y = out.get("y") or out.get("metric_output") or metric_name
     color = out.get("color")
+    horizontal = out.get("chart") == "bar" and out.get("orientation") == "horizontal"
     if isinstance(x, str):
-        out.setdefault("x_axis_title", labels.get(x, humanize_identifier(x)))
+        out.setdefault("y_axis_title" if horizontal else "x_axis_title", labels.get(x, humanize_identifier(x)))
     if isinstance(y, str):
         y_label = labels.get(y, humanize_identifier(y))
         if (
@@ -81,7 +82,7 @@ def resolve_tile_presentation(  # noqa: PLR0912
             not in {"experiment_z_score", "experiment_odds_ratio"}
         ):
             y_label = _label_with_unit(y_label, display.unit)
-        out.setdefault("y_axis_title", y_label)
+        out.setdefault("x_axis_title" if horizontal else "y_axis_title", y_label)
     if isinstance(color, str):
         out.setdefault("legend_title", labels.get(color, humanize_identifier(color)))
 

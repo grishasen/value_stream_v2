@@ -637,7 +637,7 @@ FIELD_HELP: dict[str, str] = {
     "report.goal_color": _tip("Hex color used to render the goal line.", "#2e7d32"),
     "report.bar_mode": _tip("How multiple bar series are arranged.", "stack"),
     "report.sort_by": _tip("Result column used to order bar categories.", "Count"),
-    "report.sort_direction": _tip("Ascending or descending category order.", "desc"),
+    "report.sort_direction": _tip("Ascending or descending category order.", "descending"),
     "report.top_n": _tip(
         "Keep only the first N categories after sorting; zero disables the limit.", "10"
     ),

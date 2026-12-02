@@ -20,6 +20,7 @@ import polars as pl
 from valuestream.config import model
 from valuestream.config.report_fields import (
     distribution_property_metrics,
+    histogram_digest_state,
     metric_output_columns,
 )
 from valuestream.query import query_metric
@@ -167,6 +168,11 @@ def query_tile(
         include_quantile_suite=tile.chart in {"boxplot", "combo"},
         include_curve_columns=tile.chart in _CURVE_CHARTS,
     )
+    if isinstance(tile, model.HistogramTile) and tile.quantile_lines:
+        state = histogram_digest_state(catalog, tile.metric, tile.property)
+        digest_column = f"{tile.property}_tdigest"
+        if state and state != digest_column and state in rows.columns:
+            rows = rows.with_columns(pl.col(state).alias(digest_column))
     if tile.chart == "combo":
         rows = _join_combo_secondary_metric(
             workspace_path,

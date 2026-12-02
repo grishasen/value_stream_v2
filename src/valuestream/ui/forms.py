@@ -18,7 +18,58 @@ import streamlit as st
 import yaml
 
 from valuestream.config import model
+from valuestream.config.report_fields import histogram_digest_state
 from valuestream.ui import builder, components, config_help
+
+
+def chart_mark_settings(
+    chart: str,
+    defaults: dict[str, Any],
+    prefix: str,
+    *,
+    catalog: model.Catalog | None = None,
+    metric: str = "",
+    prop: str = "",
+) -> dict[str, Any]:
+    """Collect presentation options shared by the two report editors."""
+    settings: dict[str, Any] = {}
+    if chart == "bar":
+        if st.checkbox(
+            "Horizontal bars",
+            value=defaults.get("orientation") == "horizontal",
+            key=f"{prefix}_horizontal",
+        ):
+            settings["orientation"] = "horizontal"
+        if st.checkbox(
+            "Show bar values", value=bool(defaults.get("show_values")), key=f"{prefix}_show_values"
+        ):
+            settings["show_values"] = True
+    if chart == "histogram" and catalog and histogram_digest_state(catalog, metric, prop):
+        current = defaults.get("quantile_lines") or []
+        modes = ["None", "Median", "Middle 50%", "Custom"]
+        presets = [[], [0.5], [0.25, 0.5, 0.75]]
+        selected = sorted(set(current))
+        mode = st.selectbox(
+            "Percentile lines",
+            modes,
+            index=presets.index(selected) if selected in presets else 3,
+            key=f"{prefix}_quantile_mode",
+        )
+        if mode == "Custom":
+            options = sorted(set([i / 100 for i in range(101)] + current))
+            selected = st.multiselect(
+                "Percentiles",
+                options,
+                default=current,
+                format_func=lambda q: f"P{q * 100:g}",
+                key=f"{prefix}_quantiles",
+            )
+        else:
+            selected = presets[modes.index(mode)]
+        if selected:
+            settings["quantile_lines"] = sorted(selected)
+    return settings
+
 
 PROCESSOR_KIND_OPTIONS = (
     "binary_outcome",

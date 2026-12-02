@@ -10013,3 +10013,24 @@ def test_claiming_the_region_in_a_fragment_reopens_it_for_that_run(
     assert slot.claims == 1
     assert len(slot.regions) == 2
     assert slot.regions[1].items == ["fresh", "Retry"]
+
+
+@pytest.mark.unit
+def test_diverging_preset_fills_editable_bar_settings() -> None:
+    app = AppTest.from_string("""
+import streamlit as st
+from valuestream.config.loader import load
+from valuestream.ui.pages.config_builder import _tile_field_controls
+catalog = load("examples/demo")
+fields = _tile_field_controls(
+    "bar", {"x": "Channel", "metric_output": "Lift"},
+    ["", "Channel", "Lift"], key_suffix="preset",
+    catalog=catalog, metric_name="VS_ModelControl_Engagement_Compare",
+)
+st.session_state["fields"] = fields
+""").run()
+    app.button(key="builder_diverging_preset").click().run()
+    assert not app.exception
+    fields = app.session_state["fields"]
+    assert fields["goal_line"]["value"] == 0
+    assert [rule["column"] for rule in fields["conditional_formatting"]] == ["Lift", "Lift"]

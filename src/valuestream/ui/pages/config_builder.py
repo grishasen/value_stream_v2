@@ -6665,6 +6665,7 @@ def _visual_tile_control_keys(chart_kind: str) -> set[str]:
             "waterfall": {"color", "facet_row", "facet_col"},
         }.get(chart_kind, set())
     )
+    keys.update({"orientation", "show_values", "quantile_lines"})
     keys.update(
         {
             "description",
@@ -6872,8 +6873,41 @@ def _tile_field_controls(
         catalog,
         metric_name,
     )
+    if chart_kind == "bar" and metric_name:
+        measure = str(fields.get("metric_output") or metric_name)
+        st.button(
+            "Apply diverging bar preset",
+            key=f"builder_diverging_{key_suffix}",
+            disabled=bool(fields.get("color")),
+            help="For signed measures. Sets a zero reference and replaces color rules for this draft. Clear the color dimension to use it.",
+            on_click=_set_diverging_bar_preset,
+            args=(key_suffix, measure),
+        )
     fields.update(_chart_setting_controls(chart_kind, defaults, field_options, key_suffix))
+    fields.update(
+        forms.chart_mark_settings(
+            chart_kind,
+            defaults,
+            f"builder_{key_suffix}",
+            catalog=catalog,
+            metric=metric_name or "",
+            prop=str(fields.get("property") or ""),
+        )
+    )
     return fields
+
+
+def _set_diverging_bar_preset(key_suffix: str, measure: str) -> None:
+    st.session_state[f"builder_tile_goal_enabled_{key_suffix}"] = True
+    st.session_state[f"builder_tile_goal_value_{key_suffix}"] = 0.0
+    st.session_state[f"builder_tile_goal_label_{key_suffix}"] = "Zero"
+    st.session_state[f"builder_tile_conditional_{key_suffix}"] = yaml.safe_dump(
+        [
+            {"column": measure, "operator": "<", "value": 0, "color": "#C65D36"},
+            {"column": measure, "operator": ">=", "value": 0, "color": "#377EB8"},
+        ],
+        sort_keys=False,
+    )
 
 
 def _field_controls_for_keys(
@@ -7330,9 +7364,9 @@ def _chart_setting_controls(  # noqa: PLR0912, PLR0915
                 settings["sort_by"] = sort_by
                 settings["sort_direction"] = st.selectbox(
                     "Sort Direction",
-                    ["desc", "asc"],
+                    ["descending", "ascending"],
                     index=builder.option_index(
-                        ["desc", "asc"], defaults.get("sort_direction") or "desc"
+                        ["descending", "ascending"], defaults.get("sort_direction") or "descending"
                     ),
                     key=f"builder_tile_sort_direction_{key_suffix}",
                     help=config_help.field_help("report.sort_direction"),

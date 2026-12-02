@@ -1430,8 +1430,16 @@ class LineTile(_FacetedTile):
 
 
 class MetricAxisTile(_FacetedTile):
-    chart: Literal["bar", "pareto"]
+    chart: Literal["pareto"]
     x: str
+
+
+class BarTile(_FacetedTile):
+    chart: Literal["bar"]
+    x: str
+    orientation: Literal["vertical", "horizontal"] | None = None
+    show_values: bool | None = None
+    barmode: Literal["group", "stack", "relative", "percent", "stacked_percent"] | None = None
 
 
 class StackedAreaTile(_FacetedTile):
@@ -1550,6 +1558,7 @@ class DistributionTile(_FacetedTile):
 
 class HistogramTile(_FacetedTile):
     chart: Literal["histogram"]
+    quantile_lines: list[Annotated[float, Field(ge=0, le=1)]] | None = None
     property: str
 
 
@@ -1602,6 +1611,7 @@ class ExperimentTile(_FacetedTile):
 
 Tile = Annotated[
     LineTile
+    | BarTile
     | MetricAxisTile
     | StackedAreaTile
     | WaterfallTile

@@ -180,6 +180,435 @@
       "title": "ArithmeticNary",
       "type": "object"
     },
+    "BarTile": {
+      "additionalProperties": false,
+      "properties": {
+        "barmode": {
+          "anyOf": [
+            {
+              "enum": [
+                "group",
+                "stack",
+                "relative",
+                "percent",
+                "stacked_percent"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Barmode"
+        },
+        "bins": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bins"
+        },
+        "chart": {
+          "const": "bar",
+          "title": "Chart",
+          "type": "string"
+        },
+        "color": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Color"
+        },
+        "conditional_formatting": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Conditional Formatting"
+        },
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        },
+        "facet_col": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Facet Col"
+        },
+        "facet_row": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Facet Row"
+        },
+        "filters": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Filters"
+        },
+        "goal_line": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Goal Line"
+        },
+        "group_by": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Group By"
+        },
+        "height": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Height"
+        },
+        "hole": {
+          "anyOf": [
+            {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hole"
+        },
+        "horizon": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Horizon"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kpi": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KpiSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "labels": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Labels"
+        },
+        "log_x": {
+          "default": false,
+          "title": "Log X",
+          "type": "boolean"
+        },
+        "log_y": {
+          "default": false,
+          "title": "Log Y",
+          "type": "boolean"
+        },
+        "metric": {
+          "title": "Metric",
+          "type": "string"
+        },
+        "metric_output": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Metric Output"
+        },
+        "orientation": {
+          "anyOf": [
+            {
+              "enum": [
+                "vertical",
+                "horizontal"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Orientation"
+        },
+        "placement": {
+          "default": "content",
+          "enum": [
+            "content",
+            "kpi_strip"
+          ],
+          "title": "Placement",
+          "type": "string"
+        },
+        "scale_mode": {
+          "default": "absolute",
+          "enum": [
+            "absolute",
+            "index_100",
+            "percent_change"
+          ],
+          "title": "Scale Mode",
+          "type": "string"
+        },
+        "show_trend_delta": {
+          "default": false,
+          "title": "Show Trend Delta",
+          "type": "boolean"
+        },
+        "show_values": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Show Values"
+        },
+        "showlegend": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Showlegend"
+        },
+        "sort_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sort By"
+        },
+        "sort_direction": {
+          "anyOf": [
+            {
+              "enum": [
+                "ascending",
+                "descending"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sort Direction"
+        },
+        "theme": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Theme"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "top_n": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Top N"
+        },
+        "value_format": {
+          "anyOf": [
+            {
+              "enum": [
+                "percent",
+                "integer",
+                "number",
+                "currency"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value Format"
+        },
+        "width": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Width"
+        },
+        "x": {
+          "title": "X",
+          "type": "string"
+        },
+        "x_axis_title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "X Axis Title"
+        },
+        "y_axis_title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Y Axis Title"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "metric",
+        "chart",
+        "x"
+      ],
+      "title": "BarTile",
+      "type": "object"
+    },
     "BinaryOutcomeProcessor": {
       "additionalProperties": false,
       "properties": {
@@ -2758,7 +3187,7 @@
           "items": {
             "discriminator": {
               "mapping": {
-                "bar": "#/$defs/MetricAxisTile",
+                "bar": "#/$defs/BarTile",
                 "bar_polar": "#/$defs/PolarTile",
                 "boxplot": "#/$defs/DistributionTile",
                 "calibration_curve": "#/$defs/CurveTile",
@@ -2797,6 +3226,9 @@
             "oneOf": [
               {
                 "$ref": "#/$defs/LineTile"
+              },
+              {
+                "$ref": "#/$defs/BarTile"
               },
               {
                 "$ref": "#/$defs/MetricAxisTile"
@@ -8512,6 +8944,23 @@
           "title": "Property",
           "type": "string"
         },
+        "quantile_lines": {
+          "anyOf": [
+            {
+              "items": {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Quantile Lines"
+        },
         "scale_mode": {
           "default": "absolute",
           "enum": [
@@ -10069,10 +10518,7 @@
           "title": "Bins"
         },
         "chart": {
-          "enum": [
-            "bar",
-            "pareto"
-          ],
+          "const": "pareto",
           "title": "Chart",
           "type": "string"
         },

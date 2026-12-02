@@ -119,6 +119,9 @@ synthetic 30-day ticks such as `Jul 31` or `Aug 30`.
 | `sort_by` | str | bar | column used to sort bars; defaults to `y` |
 | `sort_direction` | str | bar | `ascending` or `descending` |
 | `top_n` | int | bar | keep the top N rows after sorting |
+| `orientation` | `vertical` or `horizontal` | bar | horizontal places the authored category on Y, with the first sorted category at the top |
+| `show_values` | bool | bar | label each bar with its metric value using the tile's number format |
+| `quantile_lines` | list of numbers in [0, 1] | histogram | estimated percentile positions from the selected property's t-digest, per series and facet |
 | `barmode` | str | bar | `group`, `stack`, `relative`, or `percent` / `stacked_percent` |
 | `conditional_formatting` | list[dict] | bar, scatter | per-row colors when no explicit `color` field is set |
 | `metric_output` | str | metric-owned measure charts | selected column from the metric's read-only output contract |
@@ -402,6 +405,11 @@ For numeric_distribution metrics, the histogram is reconstructed from the t-dige
 edges, masses = digest_to_histogram(row["<property>_tdigest"], bins=30)
 fig = go.Figure(go.Bar(x=(edges[:-1]+edges[1:])/2, y=masses, width=edges[1:]-edges[:-1]))
 ```
+
+Set `quantile_lines: [0.5]` for a labelled median or `[0.25, 0.5, 0.75]`
+for the middle 50%. The editors also offer a custom selection. Each line uses
+the filtered group's stored t-digest. Percentiles are approximate and the list
+defaults to empty. Histograms over returned scalar values do not offer this setting.
 
 For CLV (entity_lifecycle metrics), the histogram is over `frequency`, `monetary_value`, etc.; the metric DSL emits already-binned data.
 
@@ -705,6 +713,14 @@ tiles:
       label: Target CTR
       color: "#475569"
 ```
+
+For a diverging bar, select a signed metric output in the Builder and choose
+**Apply diverging bar preset**. This fills in a zero goal line and editable
+conditional colors for negative and nonnegative values. The demo's
+**Engagement Lift by Channel** tile is a reusable example. It uses
+`orientation: horizontal`, `show_values: true`, and `sort_by: Lift`. Goal lines
+default to the measure axis on horizontal bars. An explicit `axis` still takes
+precedence. Stacked bar labels show the original segment values.
 
 Supported values:
 

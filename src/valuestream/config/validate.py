@@ -34,6 +34,7 @@ from valuestream.charts.recipes import (
 )
 from valuestream.config import model
 from valuestream.config.report_fields import (
+    histogram_digest_state,
     metric_output_columns,
     report_axis_options,
     report_field_options,
@@ -203,6 +204,17 @@ def validate_catalog(  # noqa: PLR0915
                                 f".pages[{page.id}].tiles[{tile.id}].metric"
                             ),
                             message=f"unknown metric {tile.metric!r}",
+                        )
+                    )
+                if (
+                    isinstance(tile, model.HistogramTile)
+                    and tile.quantile_lines
+                    and not histogram_digest_state(catalog, tile.metric, tile.property)
+                ):
+                    issues.append(
+                        CatalogIssue(
+                            location=f"dashboards[{dashboard.id}].pages[{page.id}].tiles[{tile.id}].quantile_lines",
+                            message="Percentile lines require a t-digest for the selected histogram property.",
                         )
                     )
                 _validate_tile_config(
