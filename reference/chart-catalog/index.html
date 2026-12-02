@@ -3161,6 +3161,10 @@ and compatibility callers.</p>
 <li>reference/processors.md / reference/algorithms.md (what data shape each chart receives).</li>
 </ul>
 <hr />
+<p>An explicit line chart requested with MCP <code>metric_chart_query</code> retains line traces
+at every cardinality. The dashboard line renderer may use grouped bars for a short
+x axis. See the <a href="../api-and-mcp/#delivering-a-full-table-and-plotting-the-same-breakdown">MCP query handoff</a>
+for the replay and encoding contract.</p>
 <h2 id="1-tile-model">1. Tile model<a class="headerlink" href="#1-tile-model" title="Permanent link">&para;</a></h2>
 <p>Dashboard pages may author aggregate-backed controls before their tiles:</p>
 <div class="highlight"><pre><span></span><code><span class="nt">filters</span><span class="p">:</span>
