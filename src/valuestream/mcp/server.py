@@ -6,6 +6,7 @@ import datetime as dt
 import json
 import tempfile
 from collections.abc import Callable
+from dataclasses import replace
 from importlib import import_module
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
@@ -25,18 +26,25 @@ from valuestream.ai.chat import (
     execute_chat_intent,
 )
 from valuestream.ai.sql_tool import list_sql_tables, run_sql_query
+from valuestream.charts.recipes import chart_field_controls
+from valuestream.config import model
 from valuestream.config.watch import CatalogCache
 from valuestream.mcp.contracts import (
     ChartPayload,
     KpiPayload,
     MetricListPayload,
     MetricPayload,
+    MetricQuerySpec,
     TilePayload,
 )
+from valuestream.mcp.csv_export import export_csv, export_directory, read_export
+from valuestream.mcp.discovery import FieldRole, discover_metric_fields
 from valuestream.mcp.skill_files import ANALYTICS_SKILL, AUTHORING_SKILL
+from valuestream.processors.grain_levels import TIME_COLUMN_CANDIDATES
 from valuestream.query import (
     AggregateNotReadyError,
     metric_is_additive,
+    metric_supports_total,
     query_metric_result,
     with_share_of_total,
 )
@@ -108,6 +116,8 @@ QUERY_INSTRUCTIONS = (
     "grain, start/end or compare arguments in place of summing, averaging or dividing rows. "
     "metric_query with include_total=true returns a breakdown and its total together, and "
     "share_of_total=true adds shares for metrics that metric_list marks additive. "
+    "For large tables use format=csv and deliver the exported artifact. For a follow-up chart "
+    "reuse the returned query_spec. Use provenance for workspace identity. "
     "Use order_by, top_n, top_n_within and having for ranking and thresholds. For a question "
     "about a report, card or chart, call dashboard_list, then kpi_query or tile_query. "
     "Aggregate files in the workspace are storage, not an interface. "
@@ -325,12 +335,21 @@ def create_server(  # noqa: PLR0915 - one function body per registered tool
         limit: Annotated[int, Field(ge=1, le=500)] = 60,
         *,
         offset: Annotated[int, Field(ge=0)] = 0,
+        field: Annotated[str, Field(min_length=1)] | None = None,
+        field_role: FieldRole = "any",
+        required_filters: list[str] | None = None,
     ) -> MetricListPayload:
         """List metrics, dimensions, query time axes, and supported chart kinds.
 
         A large catalog has hundreds of metrics, so narrow the list: `search`
         matches metric names and descriptions, `processor` and `dashboard`
         restrict to one processor or to the metrics a dashboard actually uses.
+        For a source field, use its exact catalog spelling, e.g. field="Name".
+        field_role="values" finds metrics that can list observed groups or
+        return ranked items. Choose "group_by", "ranked_item" or "distinct_key"
+        to require that specific use. required_filters lists the dimension
+        names every candidate must support. field_matches reports coverage
+        for this metric's population; ranked_items gives the per-group limit.
         `detail="full"` adds each metric's prose and configuration block and is
         much larger — ask for it only for a named metric or two.
         """
@@ -352,12 +371,22 @@ def create_server(  # noqa: PLR0915 - one function body per registered tool
                 processor=processor,
                 dashboard=dashboard,
             )
+            capabilities = discover_metric_fields(
+                catalog,
+                names,
+                field=field,
+                field_role=field_role,
+                required_filters=required_filters,
+            )
+            names = list(capabilities)
             capped = names[offset : offset + max(1, min(int(limit), 500))]
             manifest = catalog_chat_manifest(
                 catalog,
                 detail=detail,
                 metric_names=capped,
             )
+            for entry in manifest["metrics"]:
+                entry.update(capabilities[entry["name"]])
             manifest["matched_metrics"] = len(names)
             manifest["returned_metrics"] = len(capped)
             manifest["offset"] = offset
@@ -367,7 +396,7 @@ def create_server(  # noqa: PLR0915 - one function body per registered tool
 
         return cast(MetricListPayload, _guarded("metric_list", run))
 
-    @mcp.tool(annotations=read_only)
+    @mcp.tool(annotations=rendering)
     def metric_query(
         metric: str,
         *,
@@ -387,6 +416,7 @@ def create_server(  # noqa: PLR0915 - one function body per registered tool
         include_quantile_suite: bool = False,
         include_curves: bool = False,
         provenance: Literal["summary", "full"] = "summary",
+        format: Literal["json", "csv"] = "json",
         limit: Annotated[int, Field(ge=1, le=500)] = 100,
         offset: Annotated[int, Field(ge=0)] = 0,
     ) -> MetricPayload:
@@ -403,6 +433,10 @@ def create_server(  # noqa: PLR0915 - one function body per registered tool
         breakdown and its total take one call. `share_of_total=true` also
         adds a `<output>_share` column (row value over that total) and is
         accepted only for metrics that metric_list marks `additive`.
+
+        For a large table use format="csv": export contains the full query result
+        and rows contains a short preview. Read export.uri via resources/read.
+        Pass query_spec directly to metric_chart_query to plot this breakdown.
 
         Filter values may be scalars, lists, or operator objects such as
         {"op": ">=", "value": 3} or {"op": "not_in", "values": [...]}.
@@ -435,52 +469,32 @@ def create_server(  # noqa: PLR0915 - one function body per registered tool
         )
 
         def run() -> dict[str, Any]:
-            result = query_metric_result(
-                workspace,
-                metric,
+            spec = MetricQuerySpec(
+                metric=metric,
                 group_by=group_by or [],
-                filters=filters or {},
                 grain=grain,
+                filters=filters or {},
                 start=start,
                 end=end,
                 having=having or {},
                 order_by=order_by or [],
                 top_n=top_n,
                 top_n_by=top_n_by,
-                top_n_within=top_n_within,
+                top_n_within=top_n_within or [],
                 compare=compare,
                 include_quantile_suite=include_quantile_suite,
-                include_curve_columns=include_curves,
+                include_curves=include_curves,
+                include_total=include_total,
+                share_of_total=share_of_total,
             )
-            frame = result.rows
-            additive = metric_is_additive(catalog_cache.get(), metric)
-            if share_of_total and not additive:
-                raise ValueError(
-                    f"share_of_total needs an additive count or sum, and {metric!r} is not "
-                    "additive; use include_total=true and report the group value next to "
-                    "the total instead"
-                )
-            totals: dict[str, Any] = {}
-            if include_total or share_of_total:
-                total_row = query_metric_result(
-                    workspace,
-                    metric,
-                    group_by=[],
-                    filters=filters or {},
-                    grain="summary",
-                    start=start,
-                    end=end,
-                    include_quantile_suite=include_quantile_suite,
-                ).rows.to_dicts()
-                totals["total"] = total_row[0] if total_row else None
-                totals["total_scope"] = (
-                    "Same metric, filters and dates with no group_by. having, top_n and "
-                    "paging do not change it."
-                )
-                if share_of_total and totals["total"]:
-                    outputs = [name for name in frame.columns if name in totals["total"]]
-                    frame = with_share_of_total(frame, totals["total"], outputs)
-            clipped = frame.slice(offset, max(1, min(int(limit), 500)))
+            result = query_metric_result(
+                workspace, metric, **spec.row_options(), include_curve_columns=include_curves
+            )
+            catalog = catalog_cache.get()
+            additive = metric_is_additive(catalog, metric)
+            frame, totals = _with_metric_total(workspace, catalog, spec, result.rows, additive)
+            page_limit = min(limit, 10) if format == "csv" else limit
+            clipped = frame.slice(offset, max(1, min(int(page_limit), 500)))
             logger.info(
                 "MCP metric_query completed: metric=%s grain=%s rows=%s returned=%s columns=%s",
                 metric,
@@ -503,22 +517,29 @@ def create_server(  # noqa: PLR0915 - one function body per registered tool
                 "provenance": _provenance_payload(result.provenance, provenance),
                 "rows": clipped.to_dicts(),
                 "additive": additive,
+                "query_spec": spec.model_dump(),
+                **(
+                    {"export": export_csv(frame, export_directory(renders, workspace))}
+                    if format == "csv"
+                    else {}
+                ),
                 **totals,
-                **({} if totals else _metric_rollup(frame.height, metric, additive)),
+                **({} if totals else _metric_rollup(frame.height, metric, additive, catalog)),
             }
 
         return cast(MetricPayload, _guarded("metric_query", run))
 
     @mcp.tool(annotations=rendering)
     def metric_chart_query(
-        metric: str,
+        metric: str | None = None,
+        *,
         chart_kind: str,
         x: str,
         y: str,
-        group_by: list[str],
-        *,
+        group_by: list[str] | None = None,
+        query_spec: MetricQuerySpec | None = None,
         filters: dict[str, Any] | None = None,
-        grain: str = "summary",
+        grain: str | None = None,
         start: str | None = None,
         end: str | None = None,
         color: str | None = None,
@@ -537,8 +558,10 @@ def create_server(  # noqa: PLR0915 - one function body per registered tool
     ) -> ChartPayload:
         """Query metric rows and return an explicit validated chart spec.
 
-        The model must provide chart_kind, x, y, group_by, color, and facet_col
-        explicitly. Use null for optional color/facet_col values. Filter and
+        Supply chart_kind, x and y. Pass query_spec from metric_query for a
+        follow-up chart, or pass metric and group_by with explicit query options.
+        A replay keeps the full grouping and requires its dimensions to be drawn.
+        Use null for optional color/facet_col values. Filter and
         having values may be operator objects such as {"op": ">=", "value": 3}.
         chart_kind must be one of the metric's chart_kinds from metric_list,
         which is rejected with the available list rather than substituted;
@@ -585,45 +608,98 @@ def create_server(  # noqa: PLR0915 - one function body per registered tool
 
         def run() -> Any:
             catalog = catalog_cache.get()
+            explicit = {
+                "metric": metric,
+                "group_by": group_by,
+                "filters": filters,
+                "grain": grain,
+                "start": start,
+                "end": end,
+                "having": having,
+                "order_by": order_by,
+                "top_n": top_n,
+                "top_n_by": top_n_by,
+                "top_n_within": top_n_within,
+                "compare": compare,
+            }
+            options = {key: value for key, value in explicit.items() if value is not None}
+            if query_spec is not None and options:
+                raise ValueError(
+                    "Use query_spec alone with visual fields, or supply explicit query options."
+                )
+            spec = MetricQuerySpec.model_validate(query_spec if query_spec is not None else options)
             intent = chart_intent_from_parameters(
                 catalog,
-                metric=metric,
+                metric=spec.metric,
                 chart_kind=chart_kind,
                 x=x,
                 y=y,
-                group_by=group_by,
-                filters=filters or {},
-                grain=grain,
-                start=start,
-                end=end,
+                group_by=spec.group_by,
+                grain=spec.grain,
                 color=color,
                 facet_col=facet_col,
-                having=having or {},
-                order_by=order_by or [],
-                top_n=top_n,
-                top_n_by=top_n_by,
-                top_n_within=top_n_within,
-                compare=compare,
                 value_format=value_format,
                 chart_fields=chart_fields,
                 limit=limit,
+                **({} if query_spec is not None else spec.selection_options()),
             )
+            if query_spec is not None:
+                # The chat planner normalizes dates, empty filters and rankings. Replay the
+                # governed metric options exactly, including explicit calendar dimensions.
+                intent = replace(
+                    intent,
+                    grain=spec.grain,
+                    group_by=spec.group_by,
+                    quantiles=spec.include_quantile_suite,
+                    **spec.selection_options(),
+                )
+            records: list[dict[str, Any]] = []
+            result = execute_chat_intent(
+                workspace,
+                catalog,
+                intent,
+                offset=offset,
+                query_fn=_recording_query(records),
+                include_curves=spec.include_curves,
+            )
+            chart = result.intent.chart
+            additive = metric_is_additive(catalog, intent.metric)
+            all_rows, totals = _with_metric_total(
+                workspace,
+                catalog,
+                spec,
+                result.chart_rows,
+                additive,
+            )
+            # The planner knows catalog outputs. Shares and period comparisons are
+            # additional numeric outputs of the governed query.
+            if (
+                query_spec is not None
+                and chart is not None
+                and chart.y != y
+                and y.endswith(("_share", "_prev", "_delta", "_pct_change"))
+                and y in all_rows.columns
+                and all_rows.schema[y].is_numeric()
+            ):
+                chart = replace(chart, y=y)
+                intent = replace(intent, chart=chart)
+            tile = chart_tile_from_intent(intent)
+            if query_spec is not None:
+                _check_replay_dimensions(spec, tile, all_rows, catalog)
             warnings = chart_spec_warnings(
                 intent,
                 catalog,
                 chart_kind=chart_kind,
                 x=x,
                 y=y,
-                group_by=group_by,
+                group_by=spec.group_by,
                 color=color,
                 facet_col=facet_col,
                 value_format=value_format,
-                grain=grain,
-                compare=compare,
+                grain=spec.grain,
+                compare=spec.compare,
             )
-            result = execute_chat_intent(workspace, catalog, intent, offset=offset)
-            rows, masked = _without_state_blobs(result.rows)
-            chart = result.intent.chart
+            rows, masked = _without_state_blobs(all_rows.slice(offset, intent.limit))
             chart_spec: dict[str, Any] = {
                 "kind": chart.kind if chart else chart_kind,
                 "x": chart.x if chart else x,
@@ -662,12 +738,16 @@ def create_server(  # noqa: PLR0915 - one function body per registered tool
                 },
                 "warnings": warnings,
                 "query": result.query_summary,
+                "provenance": records[0],
+                **({"secondary_provenance": records[1:]} if len(records) > 1 else {}),
+                **totals,
                 "freshness": result.freshness,
                 "rows": rows.to_dicts(),
                 **_metric_rollup(
                     result.row_count,
                     result.intent.metric,
-                    metric_is_additive(catalog, result.intent.metric),
+                    additive,
+                    catalog,
                 ),
                 "rendering_instruction": (
                     "Render using chart.x, chart.y, chart.color, and chart.facet_col exactly as "
@@ -679,8 +759,8 @@ def create_server(  # noqa: PLR0915 - one function body per registered tool
             # the rows in the response, not what the chart shows.
             return _with_render(
                 payload,
-                rows=result.chart_rows,
-                tile=chart_tile_from_intent(result.intent),
+                rows=all_rows,
+                tile={**tile, "explicit_chart_kind": True},
                 render=render,
                 stem=f"{result.intent.metric}-{chart_spec['kind']}",
                 renders=renders,
@@ -1038,6 +1118,16 @@ def create_server(  # noqa: PLR0915 - one function body per registered tool
         return cast(dict[str, Any], _guarded("freshness_get", run))
 
     @mcp.resource(
+        "valuestream://exports/{filename}",
+        name="Metric CSV export",
+        mime_type="text/csv",
+    )
+    def metric_csv_resource(filename: str) -> str:
+        """Read a complete CSV generated by metric_query for this workspace."""
+
+        return read_export(export_directory(renders, workspace), filename)
+
+    @mcp.resource(
         "valuestream://catalog",
         name="Workspace catalog",
         description="The workspace's pipelines, processors, metrics, and dashboards as YAML.",
@@ -1292,9 +1382,95 @@ def _partition_tile_filters(
     return {**applied, **authored}, tuple(ignored), overridden
 
 
-def _metric_rollup(total: int, metric: str, additive: bool) -> dict[str, str]:
+def _check_replay_dimensions(
+    spec: MetricQuerySpec,
+    tile: dict[str, Any],
+    rows: pl.DataFrame,
+    catalog: model.Catalog,
+) -> None:
+    """Check the actual tile bindings against all effective grouping columns."""
+    groups = list(spec.group_by)
+    for name in TIME_COLUMN_CANDIDATES.get(model.normalize_grain_name(spec.grain), ()):
+        if name in rows.columns:
+            groups.append(name)
+            break
+    metric = catalog.metrics.metrics[spec.metric]
+    if isinstance(metric, model.LifecycleSummaryMetric):
+        groups.append(metric.entity_column)
+    if tile["chart"] == "table":
+        tile["columns"] = list(dict.fromkeys([*groups, *tile["columns"]]))
+        return
+    dimension_roles = {
+        "x",
+        "y",
+        "names",
+        "color",
+        "facet_col",
+        "facet_row",
+        "line_dash",
+        "theta",
+        "path",
+    }
+    encoded = set()
+    for role in dimension_roles.intersection(chart_field_controls(tile["chart"])):
+        value = tile.get(role)
+        if value:
+            encoded.update(value if isinstance(value, list) else [value])
+    missing = sorted(set(groups) - encoded)
+    if missing:
+        raise ValueError(
+            f"Chart does not display query_spec dimensions: {', '.join(missing)}. "
+            "Use facets, series, or a table, or request a coarser metric query."
+        )
+    unknown = sorted(encoded.difference(rows.columns))
+    if unknown:
+        raise ValueError(f"Chart bindings absent from query_spec result: {', '.join(unknown)}")
+
+
+def _with_metric_total(
+    workspace: Path,
+    catalog: model.Catalog,
+    spec: MetricQuerySpec,
+    frame: pl.DataFrame,
+    additive: bool,
+) -> tuple[pl.DataFrame, dict[str, Any]]:
+    if not spec.include_total and not spec.share_of_total:
+        return frame, {}
+    if not metric_supports_total(catalog.metrics.metrics[spec.metric]):
+        raise ValueError(f"{spec.metric!r} returns one row per entity and has no scalar total.")
+    if spec.share_of_total and not additive:
+        raise ValueError(
+            f"share_of_total needs an additive count or sum. Use include_total=true for {spec.metric!r}."
+        )
+    summary = query_metric_result(
+        workspace,
+        spec.metric,
+        group_by=[],
+        grain="summary",
+        filters=spec.filters,
+        start=spec.start,
+        end=spec.end,
+        include_quantile_suite=spec.include_quantile_suite,
+        include_curve_columns=spec.include_curves,
+    ).rows
+    if summary.height > 1:
+        raise ValueError(f"{spec.metric!r} has no scalar total for this query.")
+    total = summary.row(0, named=True) if summary.height else None
+    if spec.share_of_total:
+        frame = with_share_of_total(frame, total or {}, [spec.metric])
+    return frame, {
+        "total": total,
+        "total_scope": "Same metric, filters and dates with no group_by. having, top_n and paging do not change it.",
+    }
+
+
+def _metric_rollup(
+    total: int, metric: str, additive: bool, catalog: model.Catalog
+) -> dict[str, str]:
     """Say how this metric rolls up, and which call returns the total."""
 
+    if not metric_supports_total(catalog.metrics.metrics[metric]):
+        return _rollup(total, f"{metric} returns a row per entity and has no scalar total.")
     note = _ADDITIVE_ROLLUP if additive else _NON_ADDITIVE_ROLLUP
     return _rollup(total, note.format(metric=metric))
 

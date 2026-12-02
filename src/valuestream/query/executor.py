@@ -142,9 +142,11 @@ class QueryProvenance:
     chunk_ids: tuple[str, ...]
     aggregate_rows_scanned: int
     latest_created_at: dt.datetime | None
+    workspace: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            "workspace": self.workspace,
             "metric": self.metric,
             "source_id": self.source_id,
             "processor_id": self.processor_id,
@@ -273,6 +275,7 @@ def query_metric(  # noqa: PLR0912 - metric-specific query contracts
                 requested_grain=grain,
                 stored_grain=stored_grain,
                 catalog_hash_value=catalog_config_hash(catalog),
+                workspace=catalog.pipelines.workspace,
             )
         )
 
@@ -303,20 +306,18 @@ def query_metric(  # noqa: PLR0912 - metric-specific query contracts
         merge_columns if isinstance(metric, model.LifecycleSummaryMetric) else group_columns
     )
     result_group_columns = [column for column in result_columns if column in derived.columns]
-    if not include_state_columns:
-        derived = derived.select(
-            [
-                *result_group_columns,
-                *_metric_output_columns(
-                    metric_name,
-                    metric,
-                    derived,
-                    state_specs=processor.state_specs,
-                    include_quantile_suite=include_quantile_suite,
-                    include_curve_columns=include_curve_columns,
-                ),
-            ]
-        )
+    derived, top_n_by = _select_result_and_rank(
+        derived,
+        result_group_columns,
+        metric_name,
+        metric,
+        state_specs=processor.state_specs,
+        include_state_columns=include_state_columns,
+        include_quantile_suite=include_quantile_suite,
+        include_curve_columns=include_curve_columns,
+        top_n=top_n,
+        top_n_by=top_n_by,
+    )
     if compare:
         derived = _with_prior_period_comparison(
             derived,
@@ -337,6 +338,7 @@ def query_metric(  # noqa: PLR0912 - metric-specific query contracts
         return derived.sort(
             [name for name, _ in order_specs],
             descending=[descending for _, descending in order_specs],
+            maintain_order=True,
         )
     if top_n is not None:
         return derived
@@ -372,6 +374,7 @@ def _query_provenance(
     requested_grain: str,
     stored_grain: str,
     catalog_hash_value: str,
+    workspace: str,
 ) -> QueryProvenance:
     run_ids = _string_values(frame, "pipeline_run_id")
     chunk_ids = _string_values(frame, "chunk_id")
@@ -381,6 +384,7 @@ def _query_provenance(
         else None
     )
     return QueryProvenance(
+        workspace=workspace,
         metric=metric_name,
         source_id=processor.source_id,
         processor_id=processor.id,
@@ -751,11 +755,15 @@ def _apply_top_n(
         raise ValueError(
             f"top_n_by column {by!r} is not in the query result; use one of: {options}"
         )
-    within = [column for column in (top_n_within or []) if column]
-    missing = [column for column in within if column not in frame.columns]
+    within = list(dict.fromkeys(top_n_within or []))
+    missing = [column for column in within if column not in group_columns]
     if missing:
-        raise ValueError(f"top_n_within column(s) not in the query result: {', '.join(missing)}")
-    ranked = frame.sort(by, descending=True, nulls_last=True)
+        raise ValueError(
+            f"top_n_within column(s) {', '.join(missing)} must also be in group_by "
+            "or be the query's time axis"
+        )
+    ties = [column for column in group_columns if column != by]
+    ranked = frame.sort([by, *ties], descending=[True, *([False] * len(ties))], nulls_last=True)
     if within:
         return ranked.group_by(within, maintain_order=True).head(n)
     return ranked.head(n)
@@ -932,6 +940,36 @@ def _metric_group_columns(
     ):
         columns.append(metric.variant_column)
     return columns
+
+
+def _select_result_and_rank(
+    derived: pl.DataFrame,
+    result_group_columns: list[str],
+    metric_name: str,
+    metric: model.Metric,
+    *,
+    state_specs: dict[str, model.StateSpec],
+    include_state_columns: bool,
+    include_quantile_suite: bool,
+    include_curve_columns: bool,
+    top_n: int | None,
+    top_n_by: str | None,
+) -> tuple[pl.DataFrame, str | None]:
+    """Use public metric outputs to rank groups even when a chart also needs state."""
+    if include_state_columns and (top_n is None or top_n_by is not None):
+        return derived, top_n_by
+    outputs = _metric_output_columns(
+        metric_name,
+        metric,
+        derived,
+        state_specs=state_specs,
+        include_quantile_suite=include_quantile_suite,
+        include_curve_columns=include_curve_columns,
+    )
+    public_rows = derived.select([*result_group_columns, *outputs])
+    if include_state_columns:
+        return derived, _default_rank_column(public_rows, result_group_columns)
+    return public_rows, top_n_by
 
 
 def _metric_output_columns(  # noqa: PLR0911

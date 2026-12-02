@@ -17,8 +17,9 @@ import os
 import re
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 import polars as pl
 
@@ -120,7 +121,7 @@ def figure_spec(figure: Any) -> dict[str, Any]:
 
 
 def write_render(
-    content: bytes | str,
+    content: bytes | str | Callable[[IO[bytes]], object],
     *,
     directory: Path,
     stem: str,
@@ -140,7 +141,10 @@ def write_render(
     ) as handle:
         path = Path(handle.name)
         try:
-            handle.write(content if isinstance(content, bytes) else content.encode("utf-8"))
+            if callable(content):
+                content(handle.file)
+            else:
+                handle.write(content if isinstance(content, bytes) else content.encode("utf-8"))
         except BaseException:
             path.unlink(missing_ok=True)
             raise
@@ -152,7 +156,7 @@ def cleanup_renders(directory: Path) -> None:
     """Expire only files allocated by this renderer; leave other files untouched."""
 
     cutoff = time.time() - RENDER_RETENTION_SECONDS
-    pattern = r"valuestream-render-.+-[0-9]{8}T[0-9]{6}-[a-z0-9_]{8}\.(html|png)"
+    pattern = r"valuestream-render-.+-[0-9]{8}T[0-9]{6}-[a-z0-9_]{8}\.(html|png|csv)"
     for path in directory.glob("valuestream-render-*"):
         if not re.fullmatch(pattern, path.name) or path.is_symlink():
             continue

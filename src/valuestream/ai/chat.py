@@ -17,8 +17,8 @@ from valuestream.config import model
 from valuestream.config.report_fields import (
     metric_output_columns as report_output_columns,
 )
-from valuestream.query import metric_is_additive, query_metric
-from valuestream.reporting.tiles import join_secondary_metric
+from valuestream.query import metric_is_additive, metric_supports_total, query_metric
+from valuestream.reporting.tiles import QueryFn, join_secondary_metric
 from valuestream.ui.builder import chart_choices_for_metric
 from valuestream.ui.freshness import freshness_label, metric_freshness
 from valuestream.utils.logger import get_logger
@@ -293,6 +293,7 @@ _QUERY_FEATURES = {
     "having": "same operator specs applied to metric output columns after aggregation",
     "order_by": 'column names, "-" prefix for descending',
     "top_n": "keep the N largest rows by top_n_by (a metric output column)",
+    "top_n_within": "partition ranking by effective grouping columns, including the grain time axis",
     "additive": (
         "per metric: true means rows are plain counts or sums that add up across "
         "dimensions; false means totals must come from another query without the breakdown"
@@ -331,6 +332,7 @@ _COMPACT_METRIC_FIELDS = (
     "time_axes",
     "outputs",
     "additive",
+    "supports_total",
     "chart_kinds",
     "tool_chart_kinds",
 )
@@ -391,6 +393,7 @@ def catalog_chat_manifest(
                 "time_axes": _query_time_axes(processor) if processor is not None else [],
                 "outputs": metric_output_columns(metric_name, metric),
                 "additive": metric_is_additive(catalog, metric_name),
+                "supports_total": metric_supports_total(metric),
                 "chart_kinds": allowed_chart_kinds(catalog, metric_name),
                 "tool_chart_kinds": allowed_tool_chart_kinds(catalog, metric_name),
                 "configuration": _metric_configuration(metric),
@@ -1378,6 +1381,13 @@ def parse_chat_intent(
         strict=strict_chart,
     )
     group_by = _with_chart_group_by(group_by, chart, processor)
+    if strict_chart and isinstance(requested_groups := payload.get("group_by"), list):
+        # The grain supplies its own time column. Other requested calendar
+        # columns are independent grouping keys, including for per-group ranks.
+        for value in requested_groups:
+            axis = _normalize_time_axis(value)
+            if axis and axis != _TIME_COLUMN_BY_GRAIN.get(grain) and axis not in group_by:
+                group_by.append(axis)
     filters = _normalize_filters(payload.get("filters"), processor)
     limit = _normalize_limit(payload.get("limit"))
     compare = _normalize_compare(payload.get("compare"), grain)
@@ -1408,11 +1418,7 @@ def parse_chat_intent(
         order_by=order_by,
         top_n=top_n,
         top_n_by=top_n_by,
-        top_n_within=_normalize_top_n_within(
-            payload.get("top_n_within"), [*group_by, *([time_axis] if time_axis else [])]
-        )
-        if top_n is not None
-        else [],
+        top_n_within=list(payload.get("top_n_within") or []) if top_n is not None else [],
         compare=compare,
         quantiles=bool(payload.get("quantiles")),
     )
@@ -1609,6 +1615,8 @@ def execute_chat_intent(
     intent: ChatIntent,
     *,
     offset: int = 0,
+    query_fn: QueryFn | None = None,
+    include_curves: bool = False,
 ) -> ChatQueryResult:
     """Execute a validated chat intent through the aggregate query layer."""
 
@@ -1633,7 +1641,8 @@ def execute_chat_intent(
         intent.limit,
     )
     chart_kind = intent.chart.kind if intent.chart is not None else ""
-    rows = query_metric(
+    run_query = query_fn or query_metric
+    rows = run_query(
         workspace_path,
         intent.metric,
         group_by=intent.group_by,
@@ -1651,7 +1660,7 @@ def execute_chat_intent(
         include_quantile_suite=intent.quantiles or chart_kind == "boxplot",
         # Curve point arrays are only readable as a curve; a table or text
         # answer keeps them so the chat page's behaviour is unchanged.
-        include_curve_columns=chart_kind in _CURVE_LIKE_KINDS or intent.chart is None,
+        include_curve_columns=include_curves or chart_kind in _CURVE_LIKE_KINDS or intent.chart is None,
     )
     if chart_kind == "combo" and intent.chart is not None and intent.chart.secondary_metric:
         rows = join_secondary_metric(
@@ -1660,6 +1669,7 @@ def execute_chat_intent(
             primary_metric=intent.metric,
             secondary_metric=intent.chart.secondary_metric,
             primary_rows=rows,
+            run_query=run_query,
             group_by=intent.group_by,
             filters=intent.filters,
             grain=intent.grain,
@@ -2273,19 +2283,6 @@ def _normalize_limit(value: object) -> int:
     if limit is None:
         return 100
     return min(max(limit, 1), _MAX_CHAT_ROWS)
-
-
-def _normalize_top_n_within(value: object, group_by: list[str]) -> list[str]:
-    """Keep per-group ranking columns, which must be part of the breakdown."""
-
-    columns = [str(item) for item in value] if isinstance(value, list | tuple) else []
-    unknown = [column for column in columns if column not in group_by]
-    if unknown:
-        raise ValueError(
-            f"top_n_within column(s) {', '.join(unknown)} must also be in group_by "
-            f"({', '.join(group_by) or 'empty'})"
-        )
-    return columns
 
 
 def _normalize_top_n(value: object) -> int | None:

@@ -291,7 +291,7 @@ def _line(rows: pl.DataFrame, tile: Mapping[str, Any], *, max_points: int) -> go
             max_points=max_points,
         )
     if _should_render_line_as_grouped_bar(rows, x) and not (
-        tile.get("line_dash") or tile.get("symbol")
+        tile.get("explicit_chart_kind") or tile.get("line_dash") or tile.get("symbol")
     ):
         return _bar(plotted, {**tile, "barmode": tile.get("barmode", "group")})
     symbol = tile.get("symbol")

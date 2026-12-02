@@ -46,6 +46,13 @@ async def test_stdio_discovery_errors_and_stateful_rendering(
                 )
                 assert page["isError"] is False
                 assert page["structuredContent"]["next_offset"] == 1
+                exported = await client.call_tool(
+                    "metric_query",
+                    {"metric": "VS_Interactions", "format": "csv", "group_by": ["Channel"]},
+                )
+                assert exported.structured_content
+                csv_file = await client.read_resource(exported.structured_content["export"]["uri"])
+                assert csv_file.contents[0].mime_type == "text/csv"
                 histogram = (
                     await client.call_tool(
                         "metric_chart_query",

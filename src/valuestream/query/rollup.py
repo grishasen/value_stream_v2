@@ -23,6 +23,11 @@ _SUMMING_PROCESSOR_KINDS = frozenset(
 )
 
 
+def metric_supports_total(metric: model.Metric) -> bool:
+    """Lifecycle summaries retain their entity key at every query grain."""
+    return not isinstance(metric, model.LifecycleSummaryMetric)
+
+
 def metric_is_additive(catalog: model.Catalog, metric_name: str) -> bool:
     """Return whether rows of this metric add up across any of its dimensions."""
 
@@ -85,10 +90,11 @@ def with_share_of_total(
     shares = []
     for name in outputs:
         whole = total.get(name)
-        if name not in rows.columns or not isinstance(whole, int | float) or not whole:
-            continue
-        shares.append((pl.col(name) / float(whole)).alias(f"{name}_share"))
-    return rows.with_columns(shares) if shares else rows
+        share = pl.lit(None, dtype=pl.Float64)
+        if isinstance(whole, int | float) and whole != 0:
+            share = pl.col(name) / float(whole)
+        shares.append(share.alias(f"{name}_share"))
+    return rows.with_columns(shares)
 
 
-__all__ = ["metric_is_additive", "with_share_of_total"]
+__all__ = ["metric_is_additive", "metric_supports_total", "with_share_of_total"]

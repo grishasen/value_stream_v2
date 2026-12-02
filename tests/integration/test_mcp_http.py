@@ -106,6 +106,15 @@ async def test_http_protocol_matches_shared_tools(
         assert result["structuredContent"]["rows"]
         assert result["structuredContent"]["provenance"]["processor_id"] == "ih_engagement"
 
+        csv_result = await client.call_tool(
+            "metric_query", {**arguments, "format": "csv", "limit": 1}
+        )
+        assert csv_result.structured_content
+        export = csv_result.structured_content["export"]
+        assert export["exported_rows"] == result["structuredContent"]["row_count"]
+        csv_resource = await client.read_resource(export["uri"])
+        assert isinstance(csv_resource.contents[0], TextResourceContents)
+        assert csv_resource.contents[0].text.startswith("Channel,VS_Interactions")
         error = (await client.call_tool("metric_query", {"metric": "missing"})).model_dump(
             by_alias=True
         )

@@ -848,7 +848,7 @@ async def test_tool_schemas_describe_results_constraints_and_side_effects() -> N
     for name in ("metric_query", "metric_chart_query", "tile_query"):
         assert {"rows", "row_count", "truncated"} <= set(tools[name]["outputSchema"]["properties"])
         assert tools[name]["inputSchema"]["properties"]["offset"]["minimum"] == 0
-    assert tools["metric_query"]["annotations"]["readOnlyHint"] is True
+    assert tools["metric_query"]["annotations"]["readOnlyHint"] is False  # CSV export writes an artifact
     assert tools["tile_query"]["annotations"]["destructiveHint"] is False
     assert tools["tile_query"]["annotations"]["readOnlyHint"] is False
     assert all(not tool["annotations"]["openWorldHint"] for tool in tools.values())

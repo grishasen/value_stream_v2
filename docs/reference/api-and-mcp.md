@@ -105,7 +105,7 @@ non-loopback bind.
 
 | Tool | Purpose |
 |---|---|
-| `metric_list` | List metrics, dimensions, query time axes, the `additive` flag, and supported charts. Narrow with `search`, `processor`, or `dashboard`; `detail="full"` adds prose and configuration |
+| `metric_list` | Find metrics by name, description, processor, dashboard, source field, field role, or required filter dimensions. Returns query time axes, outputs, and supported charts |
 | `metric_query` | Query metric rows through `query_metric` (operator filters, having, order_by, top_n, top_n_within, compare, quantile suite), optionally with `include_total` and `share_of_total` |
 | `metric_chart_query` | Query metric rows and return an explicit validated chart spec, plus `requested` and `warnings`. Accepts `top_n_within` |
 | `dashboard_list` | List authored dashboards, pages, page filters, and tiles with their chart specs |
@@ -116,6 +116,27 @@ non-loopback bind.
 | `freshness_get` | Return metric freshness metadata |
 | `sql_schema` | List governed DuckDB tables/views and their non-masked columns (only with `--enable-sql`) |
 | `sql_query` | Run one governed read-only SELECT over aggregate views and metric exports (only with `--enable-sql`) |
+
+### Find a metric that returns field values
+
+`metric_list(field="Name", field_role="values", required_filters=["Placement"])`
+finds metrics that can list names for a placement. Use exact catalog column names.
+`required_filters` takes the names of all required dimension filters. Apply their
+values and the date window in `metric_query`. A match describes a catalog capability.
+Data availability and the population covered depend on the metric, processor and date window.
+
+| Field role | Meaning of `field_matches` | How to query the result |
+|---|---|---|
+| `group_by` | `observed_groups` | Group by the field and read every page for all groups observed in this metric's filtered result. |
+| `ranked_item` | `top_k` | Query the metric and read the nested list in `ranked_items.output`. Each group returns up to `ranked_items.limit` frequent items with estimates and bounds. |
+| `distinct_key` | `count_only` | Query the approximate distinct count. `distinct_key.column` identifies the counted key. `parts` lists directly declared key inputs when available. |
+
+`field_role="any"` shows every matching role. `"values"` selects grouping and
+ranked-item matches. For example, a count of `ActionID` assembled from
+`Issue / Group / Name` matches `Name` as a key part. A frequent-items metric
+over `Name` matches it as a ranked item. Its `item` and `estimate` fields belong
+to the nested list. `top_n_by` operates on top-level query columns.
+All discovery filters combine before pagination and apply to both detail levels.
 
 ### Server-side results, not client arithmetic
 
@@ -133,23 +154,51 @@ recalculating:
   `binary_outcome`, `numeric_distribution` or `score_distribution` processor.
   Every other metric is reported as not additive, including counts on
   processors that keep per-entity or per-period state.
+- The `supports_total` flag on each `metric_list` entry indicates whether it has a scalar total. Lifecycle summaries retain their entity key and reject total requests.
 - `metric_query` with `include_total=true` returns `total` next to the rows:
   the same metric, filters and dates with no `group_by`, computed at summary
   grain. `having`, `top_n` and paging do not change it.
 - `metric_query` with `share_of_total=true` adds a `<output>_share` column, each
   row's value over that total. It is rejected for a metric that is not additive,
-  with a message pointing to `include_total`.
+  with a message pointing to `include_total`. A zero or missing denominator yields a nullable numeric share column, including on an empty page.
 - `metric_query`, `metric_chart_query` and `tile_query` add a `rollup` note to
-  any result with more than one row. For a metric query the note names the
+  multi-row results when a total is absent. For a metric query the note names the
   metric, says whether it is additive, and names the arguments that return the
   total. `metric_query` also returns `additive` with every result.
 - `metric_query` and `metric_chart_query` accept `top_n_within` for top N per
   group, so per-group ranking does not need client-side sorting. Its columns
-  must be in `group_by` or be the chart's time axis.
+  must be effective grouping columns, including the time axis contributed by the grain. Equal rank values are ordered by the remaining grouping keys ascending, with nulls last.
 - The `sql_query` description states that SQL bypasses metric definitions and is
   for questions the metric tools cannot express.
 - The `valuestream-analytics` skill carries the full workflow. See
   [Agent skills](#agent-skills).
+
+### Delivering a full table and plotting the same breakdown
+
+Request `metric_query(format="csv")` for a file containing all query rows after filters,
+comparison, having, ranking and sorting. The JSON `rows` preview starts at `offset`
+and contains up to 10 rows (or a smaller requested limit). The export always starts
+at row zero. `export.exported_rows` equals `row_count` and `export.scope` is
+`full_result`. Ordinary JSON queries keep their existing page size. CSV cells
+containing arrays or structs use JSON. For remote clients use MCP `resources/read`
+with `export.uri` (`text/csv`). Local clients can open `export.path`. CSV resources
+are scoped to the workspace and available for seven days in the render directory.
+
+Every metric result includes a `query_spec` containing the metric, grain, dimensions,
+filters, dates, comparison, ranking, sorting and requested output options. To plot
+the result, pass that object unchanged to `metric_chart_query` together with the
+visual arguments. It reruns the query against the current published aggregates.
+Paging and delivery format apply separately to each call. Combining a spec with
+separate query arguments is an error. For a line chart, for example, use the time
+axis for `x`, one grouping dimension for `color`, and the others for `facet_col`,
+`chart_fields.facet_row` or `chart_fields.line_dash`. A replay identifies any
+grouping columns missing from the chart. A table chart can display them all.
+Explicit MCP line charts render as lines even with few distinct x values.
+
+Metric and chart provenance includes the logical catalog workspace name, catalog
+hash, processor and source. Combo charts also return secondary query provenance.
+Curve point arrays requested with `include_curves` are included in an overall
+total when both options are enabled.
 
 ### Agent skills
 
@@ -428,7 +477,7 @@ page). Both chart tools render the full result while limiting response rows:
 `metric_chart_query` draws every row of the query and `tile_query` draws the
 full tile, so `limit` and `offset` never truncate a rendered chart. These query tools publish typed
 output schemas, and enum/limit constraints appear in their input schemas.
-Tool annotations identify read-only queries and additive rendering operations.
+Tool annotations mark `metric_query` and rendering tools as non-destructive artifact producers.
 MCP exposes no built-in `chat` or server-side LLM planner. The calling client
 interprets free-form questions and invokes the deterministic analytics tools;
 MCP tools do not require an LLM model or API key in the workspace.

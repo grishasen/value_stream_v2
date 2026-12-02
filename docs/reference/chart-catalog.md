@@ -13,6 +13,11 @@ Companion docs:
 
 ---
 
+An explicit line chart requested with MCP `metric_chart_query` retains line traces
+at every cardinality. The dashboard line renderer may use grouped bars for a short
+x axis. See the [MCP query handoff](api-and-mcp.md#delivering-a-full-table-and-plotting-the-same-breakdown)
+for the replay and encoding contract.
+
 ## 1. Tile model
 
 Dashboard pages may author aggregate-backed controls before their tiles:
