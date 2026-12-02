@@ -3436,6 +3436,24 @@ synthetic 30-day ticks such as <code>Jul 31</code> or <code>Aug 30</code>.</p>
 <td>keep the top N rows after sorting</td>
 </tr>
 <tr>
+<td><code>orientation</code></td>
+<td><code>vertical</code> or <code>horizontal</code></td>
+<td>bar</td>
+<td>horizontal places the authored category on Y, with the first sorted category at the top</td>
+</tr>
+<tr>
+<td><code>show_values</code></td>
+<td>bool</td>
+<td>bar</td>
+<td>label each bar with its metric value using the tile's number format</td>
+</tr>
+<tr>
+<td><code>quantile_lines</code></td>
+<td>list of numbers in [0, 1]</td>
+<td>histogram</td>
+<td>estimated percentile positions from the selected property's t-digest, per series and facet</td>
+</tr>
+<tr>
 <td><code>barmode</code></td>
 <td>str</td>
 <td>bar</td>
@@ -3675,6 +3693,10 @@ quantiles) already exposed by that metric.</p>
 <div class="highlight"><pre><span></span><code><span class="n">edges</span><span class="p">,</span> <span class="n">masses</span> <span class="o">=</span> <span class="n">digest_to_histogram</span><span class="p">(</span><span class="n">row</span><span class="p">[</span><span class="s2">"&lt;property&gt;_tdigest"</span><span class="p">],</span> <span class="n">bins</span><span class="o">=</span><span class="mi">30</span><span class="p">)</span>
 <span class="n">fig</span> <span class="o">=</span> <span class="n">go</span><span class="o">.</span><span class="n">Figure</span><span class="p">(</span><span class="n">go</span><span class="o">.</span><span class="n">Bar</span><span class="p">(</span><span class="n">x</span><span class="o">=</span><span class="p">(</span><span class="n">edges</span><span class="p">[:</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span><span class="o">+</span><span class="n">edges</span><span class="p">[</span><span class="mi">1</span><span class="p">:])</span><span class="o">/</span><span class="mi">2</span><span class="p">,</span> <span class="n">y</span><span class="o">=</span><span class="n">masses</span><span class="p">,</span> <span class="n">width</span><span class="o">=</span><span class="n">edges</span><span class="p">[</span><span class="mi">1</span><span class="p">:]</span><span class="o">-</span><span class="n">edges</span><span class="p">[:</span><span class="o">-</span><span class="mi">1</span><span class="p">]))</span>
 </code></pre></div>
+<p>Set <code>quantile_lines: [0.5]</code> for a labelled median or <code>[0.25, 0.5, 0.75]</code>
+for the middle 50%. The editors also offer a custom selection. Each line uses
+the filtered group's stored t-digest. Percentiles are approximate and the list
+defaults to empty. Histograms over returned scalar values do not offer this setting.</p>
 <p>For CLV (entity_lifecycle metrics), the histogram is over <code>frequency</code>, <code>monetary_value</code>, etc.; the metric DSL emits already-binned data.</p>
 <h3 id="311-calibration_curve">3.11 <code>calibration_curve</code><a class="headerlink" href="#311-calibration_curve" title="Permanent link">&para;</a></h3>
 <p>Used with metric <code>Calibration</code> (calibration_from_digests). Metric output: per row <code>calibration_bin</code>, <code>calibration_proba</code>, <code>calibration_rate</code>.</p>
@@ -4150,6 +4172,13 @@ new chart kinds.</p>
 <span class="w">      </span><span class="nt">label</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Target CTR</span>
 <span class="w">      </span><span class="nt">color</span><span class="p">:</span><span class="w"> </span><span class="s">"#475569"</span>
 </code></pre></div>
+<p>For a diverging bar, select a signed metric output in the Builder and choose
+<strong>Apply diverging bar preset</strong>. This fills in a zero goal line and editable
+conditional colors for negative and nonnegative values. The demo's
+<strong>Engagement Lift by Channel</strong> tile is a reusable example. It uses
+<code>orientation: horizontal</code>, <code>show_values: true</code>, and <code>sort_by: Lift</code>. Goal lines
+default to the measure axis on horizontal bars. An explicit <code>axis</code> still takes
+precedence. Stacked bar labels show the original segment values.</p>
 <p>Supported values:</p>
 <ul>
 <li><code>value_format</code>: <code>percent</code>, <code>integer</code>, <code>number</code>, or <code>currency</code>.</li>
