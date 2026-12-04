@@ -318,17 +318,17 @@ Authorization и передавать Host `metrics.example.com`. Если Host 
 
 ### Проверка настоящим MCP-клиентом
 
-Запустите этот скрипт в другом терминале через `uv run python`, пока сервер
-работает. Для удалённой проверки установите `VALUESTREAM_MCP_URL` в LAN URL
-из примера выше либо публичный HTTPS URL, а `VALUESTREAM_MCP_TOKEN` — в тот
-же секрет, что у сервера.
+Сохраните пример как `check_mcp.py` и запустите `uv run python check_mcp.py`
+из корня проекта в другом терминале, пока сервер работает. В этом терминале
+задайте `VALUESTREAM_MCP_TOKEN` с тем же значением, что у сервера. Для удалённой
+проверки укажите адрес сервера в `VALUESTREAM_MCP_URL`.
 
 ```python
 import asyncio
 import os
 
 import httpx2
-from mcp.client.session import ClientSession
+from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 
 
@@ -338,19 +338,26 @@ async def main():
     async with httpx2.AsyncClient(
         headers={"Authorization": f"Bearer {token}"}
     ) as http:
-        async with streamable_http_client(url, http_client=http) as (read, write):
-            async with ClientSession(read, write) as client:
-                await client.initialize()
-                print([tool.name for tool in (await client.list_tools()).tools])
-                result = await client.call_tool("metric_list", {"limit": 5})
-                print(result.model_dump(by_alias=True))
+        transport = streamable_http_client(url, http_client=http)
+        async with Client(transport) as client:
+            print("Версия протокола MCP:", client.protocol_version)
+            print([tool.name for tool in (await client.list_tools()).tools])
+            result = await client.call_tool("metric_list", {"limit": 5})
+            print(result.model_dump(by_alias=True))
 
 
 asyncio.run(main())
 ```
 
-Ожидаются 9 инструментов, либо 11 с `--enable-sql`, и успешный ответ
-`metric_list`. Без токена или с неверным токеном сервер возвращает HTTP 401;
+При подключении к Value Stream через Python SDK 2.x ожидается строка
+`Версия протокола MCP: 2026-07-28`. Чтобы проверить совместимость со старыми
+клиентами, замените `Client(transport)` на `Client(transport, mode="legacy")`
+и запустите скрипт повторно. Клиент выполнит обмен `initialize` и выведет
+`Версия протокола MCP: 2025-11-25`.
+
+В обоих случаях сервер с параметрами из примера вернёт 9 инструментов
+(11 с `--enable-sql`), а ответ `metric_list` будет содержать `isError: false`.
+Без токена или с неверным токеном сервер возвращает HTTP 401;
 недопустимые Host/Origin дают 421/403. Проверка установления MCP-соединения
 и вызова инструмента надёжнее простого открытия URL в браузере.
 
