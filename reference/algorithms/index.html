@@ -3800,8 +3800,8 @@ its bounds alongside relative <code>Lift</code>, its bounds, z-score, p-value, <
 </code></pre></div></p>
 <h3 id="35-two-proportion-z-test-proportion-z-test">3.5 Two-proportion z-test (proportion z-test)<a class="headerlink" href="#35-two-proportion-z-test-proportion-z-test" title="Permanent link">&para;</a></h3>
 <p>Given <code>c_T, c_C</code> successes, <code>n_T, n_C</code> total per variant:</p>
-<div class="highlight"><pre><span></span><code>if any of c_T, c_C, n_T, n_C is 0:
-    return { z_score: 0, z_p_val: 0 }
+<div class="highlight"><pre><span></span><code>if either group is empty or the pooled outcomes are all successes or all failures:
+    return { z_score: null, z_p_val: null }
 
 p_pool = (c_T + c_C) / (n_T + n_C)
 z = (c_T/n_T − c_C/n_C) / sqrt( p_pool · (1 − p_pool) · (1/n_T + 1/n_C) )
@@ -4116,12 +4116,22 @@ Equal values share a label, including values on a quartile boundary. Monetary
 <p>These derive metrics for <code>binary_outcome</code> processors with <code>variant_column</code> set or the experiment columns included in <code>group_by</code>.</p>
 <h3 id="81-two-sample-z-test-on-proportions">8.1 Two-sample z-test on proportions<a class="headerlink" href="#81-two-sample-z-test-on-proportions" title="Permanent link">&para;</a></h3>
 <p>Defined in §3.5. Used by <code>proportion_test</code> metric kind on a 2-row contingency.</p>
+<p>A <code>contingency_test</code> includes the z-test when exactly two nonempty variants
+have both outcome classes represented across their combined observations.
+A variant with zero clicks can contribute. Otherwise <code>z_score</code> and <code>z_p_val</code>
+are null. The same pooled-variance rule applies to <code>Lift_Z_Score</code> and
+<code>Lift_P_Val</code> for the configured Test and Control groups.</p>
 <h3 id="82-pearson-chi-square-test-of-homogeneity">8.2 Pearson chi-square test of homogeneity<a class="headerlink" href="#82-pearson-chi-square-test-of-homogeneity" title="Permanent link">&para;</a></h3>
 <p>Inputs: a 2D contingency table (variants × {Positives, Negatives}).</p>
+<p>Pearson χ² and the G-test use every nonempty variant, including variants
+with a zero observed cell. Both require at least two nonempty variants and
+positive totals in both outcome columns. Otherwise <code>chi2_p_val</code> and <code>g_p_val</code>
+are null. A p-value threshold excludes those rows.</p>
 <div class="highlight"><pre><span></span><code>g, p, dof, expected = scipy.stats.chi2_contingency(table, correction=False)
 return { chi2_stat: g, chi2_dof: dof, chi2_p_val: p }
 </code></pre></div>
-<p>For a <code>2 × 2</code> table, also compute the sample odds ratio and 95% CI:</p>
+<p>The odds-ratio calculation selects arms with both counts positive. When exactly
+two qualify, it computes the sample odds ratio and 95% CI on that pair:</p>
 <div class="highlight"><pre><span></span><code>res = scipy.stats.contingency.odds_ratio(table, kind="sample")
 return {
     chi2_odds_ratio_stat:  res.statistic,
@@ -4280,9 +4290,14 @@ return { g_test_stat: G, g_p_val: p }
 <td><code>Lift = 0</code>, <code>Lift_P_Val</code> from z-test</td>
 </tr>
 <tr>
-<td>Z-test proportions</td>
-<td>any zero count</td>
-<td><code>{z_score: 0, z_p_val: 0}</code></td>
+<td>Two-proportion z-test</td>
+<td>Empty group or zero pooled variance</td>
+<td><code>z_score</code> and <code>z_p_val</code> are null</td>
+</tr>
+<tr>
+<td>Pearson χ² and G-test</td>
+<td>Fewer than two nonempty groups or an empty outcome column</td>
+<td>Both p-values are null</td>
 </tr>
 <tr>
 <td>Skew (Bowley)</td>
