@@ -6,11 +6,14 @@ import fcntl
 import os
 import tempfile
 from collections.abc import Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+from valuestream.config import model
+from valuestream.config.validate import new_tile_collision_errors, tile_locations
 
 CATALOG_FILENAMES = ("pipelines.yaml", "processors.yaml", "metrics.yaml", "dashboards.yaml")
 
@@ -46,7 +49,7 @@ def _configuration_file_transaction(paths: Iterable[Path]) -> Iterator[None]:
         for path, content in snapshots.items():
             if content is None:
                 path.unlink(missing_ok=True)
-            else:
+            elif not path.exists() or path.read_bytes() != content:
                 path.write_bytes(content)
         raise
 
@@ -54,6 +57,16 @@ def _configuration_file_transaction(paths: Iterable[Path]) -> Iterator[None]:
 def write_yaml(path: Path, data: dict[str, Any]) -> None:
     """Atomically replace one YAML file after serializing it completely."""
 
+    if path.name == "dashboards.yaml":
+        dashboards = model.Dashboards.model_validate(data)
+        if any(len(paths) > 1 for paths in tile_locations(dashboards).values()):
+            previous = model.Dashboards(catalog_version=2, dashboards=[])
+            if path.exists():
+                # Only a valid prior catalog can grandfather repeated IDs.
+                with suppress(ValueError, yaml.YAMLError):
+                    previous = model.Dashboards.model_validate(yaml.safe_load(path.read_bytes()))
+            if collisions := new_tile_collision_errors(previous, dashboards):
+                raise ValueError("\n".join(collisions))
     payload = yaml.safe_dump(data, sort_keys=False)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary_path: Path | None = None

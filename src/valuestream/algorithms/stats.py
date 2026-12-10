@@ -33,7 +33,7 @@ def variant_comparison(
     control_positives: int,
     control_negatives: int,
     confidence_level: float = 0.95,
-) -> dict[str, float]:
+) -> dict[str, float | None]:
     """Return rates, effect, Newcombe-Wilson interval, and z-test outputs."""
 
     test_total = test_positives + test_negatives
@@ -137,26 +137,32 @@ def proportions_ztest(
     test_total: int,
     control_positives: int,
     control_total: int,
-) -> dict[str, float]:
+) -> dict[str, float | None]:
     """Return the two-sided pooled two-proportion z-test."""
 
-    if not all((test_positives, test_total, control_positives, control_total)):
-        return {"z_score": 0.0, "z_p_val": 0.0}
-    pooled = (test_positives + control_positives) / (test_total + control_total)
-    variance = pooled * (1.0 - pooled) * (1.0 / test_total + 1.0 / control_total)
-    if variance <= 0:
-        return {"z_score": 0.0, "z_p_val": 0.0}
-    score = (test_positives / test_total - control_positives / control_total) / math.sqrt(variance)
+    if test_total <= 0 or control_total <= 0:
+        return {"z_score": None, "z_p_val": None}
+    if not (0 <= test_positives <= test_total and 0 <= control_positives <= control_total):
+        return {"z_score": None, "z_p_val": None}
+    total = test_total + control_total
+    successes = test_positives + control_positives
+    failures = total - successes
+    if successes == 0 or failures == 0:
+        return {"z_score": None, "z_p_val": None}
+    # Form the difference as an integer before scaling, even for near-identical rates.
+    difference = test_positives * control_total - control_positives * test_total
+    score = difference / math.sqrt(test_total * control_total * successes * failures / total)
     return {"z_score": score, "z_p_val": float(2.0 * norm.cdf(-abs(score)))}
 
 
-def contingency_tests(rows: Iterable[tuple[int, int]]) -> dict[str, float]:
+def contingency_tests(rows: Iterable[tuple[int, int]]) -> dict[str, float | None]:
     """Return Pearson chi-square, G-test, z-test, and odds-ratio outputs."""
 
     table = [[int(positives), int(negatives)] for positives, negatives in rows]
-    valid = [row for row in table if row[0] > 0 and row[1] > 0]
-    out = dict.fromkeys(_TEST_OUTPUTS, 0.0)
-    if len(valid) < 2:
+    valid = [row for row in table if min(row) >= 0 and sum(row) > 0]
+    out: dict[str, float | None] = dict.fromkeys(_TEST_OUTPUTS, 0.0)
+    out["z_score"] = out["z_p_val"] = out["chi2_p_val"] = out["g_p_val"] = None
+    if len(valid) < 2 or any(sum(column) == 0 for column in zip(*valid, strict=True)):
         return out
 
     chi2_stat, chi2_p_val, chi2_dof, _ = chi2_contingency(valid, correction=False)
@@ -175,8 +181,10 @@ def contingency_tests(rows: Iterable[tuple[int, int]]) -> dict[str, float]:
             "g_p_val": float(g_p_val),
         }
     )
-    if len(valid) == 2:
-        ratio = odds_ratio(valid, kind="sample")
+    # The existing odds-ratio interval uses only arms with four positive cells across the pair.
+    odds_rows = [row for row in valid if all(row)]
+    if len(odds_rows) == 2:
+        ratio = odds_ratio(odds_rows, kind="sample")
         interval = ratio.confidence_interval(confidence_level=0.95)
         odds_outputs = {
             "odds_ratio_stat": float(ratio.statistic),
@@ -185,6 +193,7 @@ def contingency_tests(rows: Iterable[tuple[int, int]]) -> dict[str, float]:
         }
         out.update({f"chi2_{name}": value for name, value in odds_outputs.items()})
         out.update({f"g_{name}": value for name, value in odds_outputs.items()})
+    if len(valid) == 2:
         out.update(
             proportions_ztest(
                 test_positives=valid[0][0],

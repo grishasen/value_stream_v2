@@ -947,19 +947,22 @@ def _processor_label(
 def _report_targets(
     dashboards: list[model.Dashboard],
 ) -> dict[str, tuple[str, ReportPageTarget, set[str]]]:
+    tile_ids = {
+        tile.id for dashboard in dashboards for page in dashboard.pages for tile in page.tiles
+    }
     targets: dict[str, tuple[str, ReportPageTarget, set[str]]] = {}
     for dashboard in dashboards:
         for page in dashboard.pages:
             key = f"{dashboard.id}::{page.id}"
             targets[key] = (
-                f"{dashboard.title} / {page.title}",
+                f"{dashboard.title} ({dashboard.id}) / {page.title} ({page.id})",
                 ReportPageTarget(
                     dashboard_id=dashboard.id,
                     dashboard_title=dashboard.title,
                     page_id=page.id,
                     page_title=page.title,
                 ),
-                {tile.id for tile in page.tiles},
+                tile_ids,
             )
     return targets
 

@@ -313,6 +313,24 @@ selectors; leave it blank to fall back to a label derived from the Metric ID.
 Unit, number format, and favorable direction remain under **Report
 presentation**.
 
+Use the following pattern for a new metric's **Description**. Fill in the parts
+that distinguish it from the other metrics in the catalog.
+
+> Use for [business question]. Within [eligible population and time window],
+> [counting unit and calculation, including numerator and denominator for a rate].
+> For [unqualified wording], use [default metric and output]. For [more specific
+> wording], use [alternative]. Filter or sort by [output] when [validity condition].
+
+Use the actual output names, units and configured groups. For example, an
+experiment significance metric can specify Pearson `chi2_p_val` across all
+nonempty arms. Its p-value is null if fewer than two arms contribute or the
+pooled outcomes contain only one class.
+An explicit Test vs Control question selects the two-proportion `z_p_val`.
+For effect size, distinguish percentage points from relative percent change.
+For a funnel, say whether the operands count events or distinct customers.
+If the catalog owner has not chosen a default, identify the question that
+resolves the choice. Review related descriptions together in the draft preview.
+
 Generated Metric IDs are always ASCII-safe, including when the display name
 contains accents or other Unicode characters. If a manually entered ID is
 invalid, the draft remains available for correction but does not prevent
@@ -326,19 +344,39 @@ named percentiles or other derived interpretations of the same digest.
 
 ## Reports and tiles
 
-The Reports / Tiles Apply action writes the current tile and its page settings
-together inside one rollback boundary. The visual and Raw YAML modes edit the
-same draft. The dashboard title and layout (`tabs`, `grid`, or `stacked`) and
-page title are editable in the same flow. Before Apply is enabled, the proposed
-dashboard, page settings, and tile are validated as a complete catalog. Visual
-mode round-trips settings outside its controls unchanged; Raw YAML remains the
-escape hatch for editing them directly. A new Raw YAML draft starts from the
-same valid report scaffold as Visual mode, and its session-local text survives
-reruns caused by presentation and page-settings controls.
-New-page draft state is keyed independently from its generated dashboard and
-page IDs, so changing a new dashboard name cannot reset the entered Page Name.
-The persisted dashboard and page titles are the exact trimmed values shown in
-the editor.
+Open **Reports / Tiles** and select a tile in the report library. Dashboard
+and page pickers show the title and ID. Dashboard titles that repeat across
+the workspace and page titles that repeat within a dashboard produce warnings.
+
+| Action | Result when you apply |
+|---|---|
+| **Edit** | Updates the tile at its original dashboard, page, and tile ID. |
+| **Move** | Transfers the tile to the selected page with its original ID. The source page remains available. An occupied destination blocks the move. |
+| **Duplicate** | Starts a draft from the source tile, gives the copy an unused ID, and lets you choose its destination. |
+| **New** | Creates a tile with a catalog-wide unique ID. |
+
+Visual and Raw YAML use the same save rules. Review the full destination path
+and the proposed diff before **Apply to workspace**. The diff includes edits
+to dashboard title and layout, page title, filters, time ranges, and the tile.
+Apply validates the proposal and checks the catalog revision under the authoring
+lock. If another author changed the catalog, discard the stale draft and reopen
+the tile. Creating or moving a tile writes the reviewed dashboard change once.
+
+An older catalog may already reuse a tile ID on different pages. Validation
+lists the conflicting paths and permits unrelated edits while you repair the
+IDs. The writer rejects new cross-page collisions. Duplicate IDs within a page
+are validation errors.
+
+After restoring a checkpoint, open **Reports / Tiles** to review the saved
+source and destination. An older draft with different source and destination
+pages requires **Review as move** before Apply. Use **Edit recovered proposal**
+to adjust the dashboard, page, or tile YAML during review, or **Discard draft**
+to remove the proposal. Each save rechecks the original catalog revision.
+
+Visual mode preserves settings outside its controls. A new Raw YAML draft
+starts from the same scaffold as Visual mode. The tile text survives reruns
+caused by page settings, and editing a new dashboard name preserves the page
+name you entered. The editor saves trimmed dashboard and page titles.
 
 Box plots bind only to a `distribution` metric. The selected metric already
 identifies its processor digest and source property, so the tile exposes no

@@ -194,6 +194,41 @@ def test_proportion_test_executes_for_configured_roles() -> None:
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("eligible_arms", [0, 1, 2, 3])
+def test_contingency_z_significance_requires_two_eligible_arms(eligible_arms: int) -> None:
+    frame = pl.DataFrame(
+        {
+            "Arm": ["Control", "Test", "Holdout", "Empty"],
+            "Positives": [0, 40, 20, 0],
+            "Negatives": [100, 60, 80, 0],
+        }
+    )
+    rows = pl.concat([frame.head(eligible_arms), frame.tail(1)])
+    metric = model.ContingencyTestMetric(
+        processor="experiment",
+        kind="contingency_test",
+        variant_column="Arm",
+        tests=["chi2", "g", "z"],
+    )
+    out = executor._derive_contingency_test(rows, metric, [])
+    significant = executor._apply_having(out, {"z_p_val": {"op": "<", "value": 0.05}})
+
+    if eligible_arms == 2:
+        assert significant.height == 1
+        assert out["z_p_val"].item() == pytest.approx(out["chi2_p_val"].item())
+    else:
+        assert significant.is_empty()
+        assert out["z_score"].item() is None
+        assert out["z_p_val"].item() is None
+    if eligible_arms == 3:
+        assert out["chi2_dof"].item() == 2
+        assert 0 < out["chi2_p_val"].item() < 0.05
+    for key in ("chi2_p_val", "g_p_val"):
+        kept = executor._apply_having(out, {key: {"op": "<", "value": 0.05}})
+        assert kept.height == int(eligible_arms >= 2)
+
+
+@pytest.mark.unit
 def test_variant_compare_keeps_undefined_outputs_numeric() -> None:
     frame = pl.DataFrame(
         {

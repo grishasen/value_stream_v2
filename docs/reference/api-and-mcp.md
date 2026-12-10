@@ -291,7 +291,9 @@ with the newly approved fields when the task expands.
 
 The generation prompt asks the client to write a short business description in
 `metrics.metrics.<id>.description` for every new metric. The preview includes
-the proposed wording. For an existing metric with the same ID, omitting
+the proposed wording. Use the [Builder description pattern](../guides/configuration/builder.md#metrics)
+to distinguish overlapping metrics by their population, calculation, units and output selection.
+For an existing metric with the same ID, omitting
 `description` in a replacement keeps the previous text. Supply a new string
 to edit it or an empty string to clear it. Hand-authored catalogs can still
 omit the field.

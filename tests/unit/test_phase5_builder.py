@@ -17,13 +17,13 @@ import yaml
 from streamlit.testing.v1 import AppTest
 
 from valuestream.charts.recipes import RECIPES
-from valuestream.config import model
+from valuestream.config import canonical, model
 from valuestream.config.loader import load
 from valuestream.config.validate import validate_catalog
 from valuestream.expr import parser as expr_parser
 from valuestream.query import executor
 from valuestream.states import kll, topk
-from valuestream.ui import builder, dimension_profile, forms, theme
+from valuestream.ui import builder, builder_checkpoint, dimension_profile, forms, theme
 from valuestream.ui.pages import config_builder
 
 
@@ -1124,9 +1124,9 @@ def test_metric_delete_dialog_requires_explicit_tile_choice_and_cancel_is_read_o
 
     assert not rendered.exception
     warnings = [str(item.value) for item in rendered.warning]
-    assert any(
-        "Engagement · CTR · Formula / state passthrough" in value for value in warnings
-    ), warnings
+    assert any("Engagement · CTR · Formula / state passthrough" in value for value in warnings), (
+        warnings
+    )
     assert any("overview/portfolio/ctr" in str(item.value) for item in rendered.code)
     delete_action = next(
         button for button in rendered.button if button.label == "Delete metric and tiles"
@@ -5244,6 +5244,211 @@ def _render_reports_step(workspace: str) -> None:
     _builder_steps(load_context(workspace))
 
 
+def _engagement_dashboards(workspace: Path, *, legacy_collision: bool = False) -> Path:
+    _write_builder_catalog(workspace)
+    path = workspace / "catalog" / "dashboards.yaml"
+    path.write_text(
+        """catalog_version: 2
+dashboards:
+  - id: millennium_engagement
+    title: Engagement
+    pages:
+      - id: overview
+        title: Overview
+        tiles:
+          - {id: gauge, title: CTR, metric: CTR, chart: gauge, facet_row: Channel}
+  - id: dashboard_engagement
+    title: Engagement
+    layout: stacked
+    pages:
+      - id: overview
+        title: Overview
+        tiles:
+          - {id: VS_Engagement_Rate, title: Engagement rate, metric: CTR, chart: bar, x: Channel}
+"""
+    )
+    if legacy_collision:
+        with path.open("a") as out:
+            out.write("          - {id: gauge, title: Other gauge, metric: CTR, chart: gauge}\n")
+    return path
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("operation", ["Edit", "Move", "Duplicate"])
+def test_engagement_editor_reviews_and_applies_exact_tile(tmp_path: Path, operation: str) -> None:
+    path = _engagement_dashboards(tmp_path)
+    before = path.read_bytes()
+    app = AppTest.from_function(_render_reports_step, kwargs={"workspace": str(tmp_path)}).run()
+    assert any("Duplicate title" in warning.value for warning in app.warning)
+    if operation == "Edit":
+        assert next(item for item in app.selectbox if item.label == "Dashboard").disabled
+        app = (
+            next(item for item in app.text_input if item.label == "Tile Title")
+            .set_value("Edited")
+            .run()
+        )
+    else:
+        if operation == "Duplicate":
+            app = next(item for item in app.button if item.label == "Duplicate").click().run()
+        else:
+            app = (
+                next(item for item in app.radio if item.label == "Tile operation")
+                .set_value("Move")
+                .run()
+            )
+        dashboard = next(item for item in app.selectbox if item.label == "Dashboard")
+        assert dashboard.options[:2] == [
+            "Engagement (millennium_engagement)",
+            "Engagement (dashboard_engagement)",
+        ]
+        app = dashboard.set_value("dashboard_engagement").run()
+    assert not app.exception
+    assert path.read_bytes() == before
+    diff = next(item.value for item in app.code if "Proposed dashboards.yaml" in item.value)
+    assert not any(
+        line.startswith("-") and "VS_Engagement_Rate" in line for line in diff.splitlines()
+    )
+    app = next(item for item in app.button if item.label == "Apply to workspace").click().run()
+    assert not app.exception
+    first, second = load(tmp_path).dashboards.dashboards
+    assert second.layout == "stacked"
+    assert second.pages[0].tiles[0].id == "VS_Engagement_Rate"
+    if operation == "Edit":
+        assert [(tile.id, tile.title) for tile in first.pages[0].tiles] == [("gauge", "Edited")]
+        assert len(second.pages[0].tiles) == 1
+    else:
+        added = second.pages[0].tiles[1]
+        assert added.facet_row == "Channel"
+        assert added.id in diff
+        if operation == "Move":
+            assert added.id == "gauge"
+            assert first.pages[0].tiles == []
+        else:
+            assert added.id != "gauge"
+            assert [tile.id for tile in first.pages[0].tiles] == ["gauge"]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("occupied", [True, False])
+def test_legacy_move_requires_review_and_checks_destination(tmp_path: Path, occupied: bool) -> None:
+    path = _engagement_dashboards(tmp_path, legacy_collision=occupied)
+    before = path.read_bytes()
+    catalog = load(tmp_path)
+    key = "report:millennium_engagement/overview/gauge"
+    payload = {
+        "dashboard_id": "dashboard_engagement",
+        "dashboard_title": "Engagement",
+        "dashboard_layout": "stacked",
+        "page": {"id": "overview", "title": "Overview"},
+        "tile": {"id": "gauge", "title": "CTR", "metric": "CTR", "chart": "gauge"},
+    }
+    status = builder.builder_draft_status(key, {}, payload)
+    builder_checkpoint.write_builder_checkpoint(
+        tmp_path,
+        current_step="Reports / Tiles",
+        base_catalog_hash=canonical.catalog_config_hash(catalog),
+        drafts={
+            key: {
+                "revision": status.revision,
+                "baseline_hash": status.baseline_hash,
+                "draft_hash": status.draft_hash,
+                "draft_payload": payload,
+                "widget_state": {"builder_dashboard_choice_old": "dashboard_engagement"},
+            }
+        },
+    )
+    app = AppTest.from_function(_render_reports_step, kwargs={"workspace": str(tmp_path)}).run()
+    app = next(item for item in app.button if item.label == "Restore checkpoint").click().run()
+    assert any("millennium_engagement/overview/gauge" in item.value for item in app.caption)
+    assert any("dashboard_engagement/overview/gauge" in item.value for item in app.caption)
+    assert all(item.label != "Apply to workspace" for item in app.button)
+    app = next(item for item in app.checkbox if item.label == "Review as move").check().run()
+    if occupied:
+        assert any("already contains" in item.value for item in app.error)
+        assert all(item.label != "Apply to workspace" for item in app.button)
+        app = next(item for item in app.button if item.label == "Discard draft").click().run()
+        assert path.read_bytes() == before
+    else:
+        app = (
+            next(item for item in app.toggle if item.label == "Edit recovered proposal")
+            .set_value(True)
+            .run()
+        )
+        editor = next(item for item in app.text_area if item.label == "Recovered report YAML")
+        revised = yaml.safe_load(editor.value)
+        revised["tile"]["title"] = "Restored CTR"
+        app = editor.set_value(yaml.safe_dump(revised)).run()
+        app = next(item for item in app.button if item.label == "Apply to workspace").click().run()
+        first, second = load(tmp_path).dashboards.dashboards
+        assert first.pages[0].tiles == []
+        assert [(t.id, t.title) for t in second.pages[0].tiles] == [
+            ("VS_Engagement_Rate", "Engagement rate"),
+            ("gauge", "Restored CTR"),
+        ]
+    assert not app.exception
+    assert not builder_checkpoint.checkpoint_path(tmp_path).exists()
+
+
+@pytest.mark.unit
+def test_editor_allows_legacy_collisions_to_be_repaired_incrementally(tmp_path: Path) -> None:
+    path = _engagement_dashboards(tmp_path, legacy_collision=True)
+    data = yaml.safe_load(path.read_text())
+    first, second = data["dashboards"]
+    other_page = {"id": "cash_loan", "title": "Overview", "tiles": []}
+    first["pages"].append(other_page)
+    builder.write_dashboards_definition(tmp_path, data)
+    result = validate_catalog(load(tmp_path))
+    assert result.ok
+    assert any(
+        issue.severity == "warning" and "cash_loan" in issue.message for issue in result.issues
+    )
+    other_page["tiles"].append(dict(first["pages"][0]["tiles"][0]))
+    with pytest.raises(ValueError, match="cash_loan/gauge"):
+        builder.write_dashboards_definition(tmp_path, data)
+    other_page["tiles"].clear()
+    second["pages"][0]["tiles"][-1]["id"] = "cash_gauge"
+    builder.write_dashboards_definition(tmp_path, data)
+    assert not any(
+        "is shared" in issue.message for issue in validate_catalog(load(tmp_path)).issues
+    )
+    second["pages"][0]["tiles"][-1]["id"] = "gauge"
+    with pytest.raises(ValueError, match="conflicts at"):
+        builder.write_dashboards_definition(tmp_path, data)
+
+
+@pytest.mark.unit
+def test_report_raw_edit_cannot_overwrite_and_stale_preview_cannot_commit(tmp_path: Path) -> None:
+    path = _engagement_dashboards(tmp_path)
+    catalog = load(tmp_path)
+    tile = {"id": "gauge", "title": "Edited", "metric": "CTR", "chart": "gauge"}
+    report = {
+        "base_revision": canonical.catalog_config_hash(catalog),
+        "operation": "Edit",
+        "origin": ["millennium_engagement", "overview", "gauge"],
+        "dashboard_id": "millennium_engagement",
+        "dashboard_title": "Engagement",
+        "dashboard_layout": "tabs",
+        "page": {"id": "overview", "title": "Overview"},
+        "tile": tile,
+    }
+    with pytest.raises(ValueError, match="original tile path and ID"):
+        builder.prepare_report_change(
+            catalog, {**report, "tile": {**tile, "id": "VS_Engagement_Rate"}}
+        )
+    with pytest.raises(ValueError, match="conflicts at"):
+        builder.prepare_report_change(
+            catalog, {**report, "operation": "Duplicate", "dashboard_id": "dashboard_engagement"}
+        )
+    change = builder.prepare_report_change(catalog, report, workspace=tmp_path)
+    updated = path.read_text().replace("title: Engagement rate", "title: Other author's edit")
+    path.write_text(updated)
+    with pytest.raises(ValueError, match="changed after preview"):
+        builder.apply_report_change(tmp_path, change)
+    assert path.read_text() == updated
+    with pytest.raises(ValueError, match="changed since"):
+        builder.prepare_report_change(load(tmp_path), report)
+
+
 @pytest.mark.unit
 def test_report_library_offers_every_purpose_and_creates_from_empty_kinds(
     tmp_path: Path,
@@ -6272,6 +6477,30 @@ def test_dimensions_step_applies_workspace_dimensions_without_data_run(tmp_path:
     outcome = rendered.session_state[config_builder.BUILDER_LAST_OUTCOME_KEY]
     assert outcome["label"] == "Common dimensions"
     assert outcome["action"] != "run_data"
+
+
+@pytest.mark.unit
+def test_add_recommended_keeps_manual_dimensions_until_apply(tmp_path: Path) -> None:
+    _write_builder_catalog(tmp_path)
+    (tmp_path / "data").mkdir()
+    pl.DataFrame({"Region": ["West", "East", "North"] * 100}).write_parquet(
+        tmp_path / "data" / "sample.parquet"
+    )
+    app = AppTest.from_function(_render_dimensions_step, kwargs={"workspace": str(tmp_path)}).run()
+    common = next(item for item in app.multiselect if item.label == "Common Dimensions")
+    app = common.set_value(["Channel", "Manual"]).run()
+    app = (
+        next(item for item in app.button if item.label == "Add recommended to selection")
+        .click()
+        .run()
+    )
+    assert not app.exception
+    assert next(item for item in app.multiselect if item.label == "Common Dimensions").value == [
+        "Channel",
+        "Manual",
+        "Region",
+    ]
+    assert load(tmp_path).pipelines.defaults.dimensions == []
 
 
 @pytest.mark.unit

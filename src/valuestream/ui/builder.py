@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast as py_ast
 import copy
+import difflib
 import math
 import re
 import secrets
@@ -46,7 +47,7 @@ from valuestream.config.report_fields import (
     report_axis_options,
     report_field_options,
 )
-from valuestream.config.validate import validate_catalog
+from valuestream.config.validate import new_tile_collision_errors, validate_catalog
 from valuestream.config.writing import (
     workspace_configuration_transaction,
 )
@@ -236,11 +237,15 @@ def update_builder_draft_registry(
     existed = status.key in registry
     if status.dirty:
         prefixes = tuple(widget_prefixes)
-        widget_state = {
-            str(widget_key): copy.deepcopy(value)
-            for widget_key, value in session_state.items()
-            if prefixes and any(str(widget_key).startswith(prefix) for prefix in prefixes)
-        }
+        if status.key.startswith("report:"):
+            # Report recovery reviews the canonical proposal, never stale picker state.
+            widget_state = {"builder_selected_tile_key": status.key.removeprefix("report:")}
+        else:
+            widget_state = {
+                str(widget_key): copy.deepcopy(value)
+                for widget_key, value in session_state.items()
+                if prefixes and any(str(widget_key).startswith(prefix) for prefix in prefixes)
+            }
         registry[status.key] = {
             "revision": status.revision,
             "baseline_hash": status.baseline_hash,
@@ -3572,9 +3577,7 @@ def _rename_processor_chat_description(
 @contextmanager
 def catalog_transaction(workspace: str | Path) -> Iterator[None]:
     """Restore every catalog file if a multi-file authoring write fails midway."""
-    root = Path(workspace)
-    paths = [root / "catalog" / filename for filename in CATALOG_FILENAMES]
-    with _configuration_file_transaction(paths):
+    with workspace_configuration_transaction(workspace):
         yield
 
 
@@ -3593,23 +3596,6 @@ def validated_catalog_transaction(
     with catalog_transaction(workspace):
         yield
         require_valid_workspace(workspace, source_columns_by_id=source_columns_by_id)
-
-
-@contextmanager
-def _configuration_file_transaction(paths: Iterable[Path]) -> Iterator[None]:
-    """Restore ``paths`` to their exact pre-write contents on any exception."""
-
-    unique_paths = list(dict.fromkeys(paths))
-    snapshots = {path: path.read_bytes() if path.exists() else None for path in unique_paths}
-    try:
-        yield
-    except BaseException:
-        for path, content in snapshots.items():
-            if content is None:
-                path.unlink(missing_ok=True)
-            else:
-                path.write_bytes(content)
-        raise
 
 
 def _replace_or_append(items: list[Any], definition: dict[str, Any]) -> None:
@@ -3901,6 +3887,148 @@ def write_page_settings(
     _write_yaml(path, data)
 
 
+@dataclass(frozen=True)
+class ReviewedReportChange:
+    base_revision: str
+    dashboards: dict[str, Any]
+    description: str
+    diff: str
+    warnings: tuple[str, ...]
+
+
+def _check_tile_operation(
+    dashboards: list[dict[str, Any]],
+    operation: str,
+    origin: tuple[str, ...],
+    destination: tuple[str, str, str],
+) -> None:
+    """Reserve the destination and detach the source only for an explicit move."""
+    locations: dict[tuple[str, ...], list[dict[str, Any]]] = {
+        (dashboard["id"], page["id"], item["id"]): page["tiles"]
+        for dashboard in dashboards
+        for page in dashboard["pages"]
+        for item in page["tiles"]
+    }
+    if operation not in {"Edit", "Move", "Duplicate", "New"}:
+        raise ValueError("Choose a supported tile operation.")
+    if operation != "New" and origin not in locations:
+        raise ValueError(f"Original tile {'/'.join(origin)!r} is missing. Reopen the tile.")
+    if origin in locations and sum(item["id"] == origin[2] for item in locations[origin]) != 1:
+        raise ValueError(f"Original tile {'/'.join(origin)} is ambiguous on its page.")
+    if operation == "Edit" and origin != destination:
+        raise ValueError("Edit keeps the original tile path and ID. Choose Move to relocate it.")
+    if operation == "Move":
+        if origin == destination or origin[2] != destination[2]:
+            raise ValueError("Choose another dashboard or page for Move and keep the original ID.")
+        locations[origin][:] = [item for item in locations[origin] if item["id"] != origin[2]]
+    if operation != "Edit" and destination in locations:
+        raise ValueError(f"Destination {'/'.join(destination)} already contains that tile ID.")
+
+
+def prepare_report_change(
+    catalog: model.Catalog,
+    report: Mapping[str, Any],
+    *,
+    workspace: Path | None = None,
+    source_columns_by_id: Mapping[str, Iterable[str]] | None = None,
+    include_diff: bool = True,
+) -> ReviewedReportChange:
+    """Prepare a scoped, validated change. Preview and Apply use this same document."""
+    revision = config_canonical.catalog_config_hash(catalog)
+    if report["base_revision"] != revision:
+        raise ValueError("The catalog changed since this draft was opened. Discard and reopen it.")
+    tile = report["tile"]
+    if not isinstance(tile, dict):
+        raise ValueError("Tile YAML must be a mapping.")
+    missing = [field for field in ("id", "title", "metric", "chart") if not tile.get(field)]
+    if missing:
+        raise ValueError(
+            "Tile YAML replaces the whole tile definition; required field(s) missing: "
+            + ", ".join(f"`{name}`" for name in missing)
+        )
+    if tile.get("chart") == "boxplot" and tile.get("y") not in (None, ""):
+        raise ValueError(
+            "Boxplot `y` is supplied by the selected distribution metric. "
+            "Remove `y`; use `x`, `color`, or facets only to group the distribution."
+        )
+
+    before = (
+        _read_yaml(workspace / "catalog" / "dashboards.yaml")
+        if workspace is not None
+        else catalog.dashboards.model_dump(mode="json", by_alias=True, exclude_unset=True)
+    )
+    if workspace is not None and model.Dashboards.model_validate(before) != catalog.dashboards:
+        raise ValueError("The dashboard catalog changed. Reload the workspace to review it.")
+    # YAML aliases may share a list across pages. Give each location its own
+    # mutable containers before removing or replacing an entry.
+    dashboards = [
+        {**db, "pages": [{**pg, "tiles": list(pg["tiles"])} for pg in db["pages"]]}
+        for db in before["dashboards"]
+    ]
+    data = {**before, "dashboards": dashboards}
+    page_def = report["page"]
+    destination = (report["dashboard_id"], page_def["id"], tile["id"])
+    origin = tuple(report.get("origin") or ())
+    operation = report["operation"]
+    _check_tile_operation(dashboards, operation, origin, destination)
+    dashboard = _find_or_create_dashboard(
+        dashboards, destination[0], report["dashboard_title"], layout=report["dashboard_layout"]
+    )
+    page = _find_or_create_page(dashboard, destination[1], page_def["title"])
+    for field in ("filters", "time_filter"):
+        if page_def.get(field):
+            page[field] = page_def[field]
+        else:
+            page.pop(field, None)
+    _replace_or_append(page["tiles"], tile)
+    proposed = model.Dashboards.model_validate(data)
+    if collisions := new_tile_collision_errors(catalog.dashboards, proposed):
+        raise ValueError("\n".join(collisions))
+    candidate = catalog.model_copy(update={"dashboards": proposed})
+    result = validate_catalog(candidate, source_columns_by_id=source_columns_by_id)
+    if not result.ok:
+        raise ValueError(
+            "\n".join(
+                f"{issue.location}: {issue.message}"
+                for issue in result.issues
+                if issue.severity == "error"
+            )
+        )
+    path = "/".join(destination)
+    description = f"{operation} tile · {path}"
+    if operation in {"Move", "Duplicate"}:
+        description = f"{operation} tile · {'/'.join(origin)} → {path}"
+    diff = ""
+    if include_diff:
+        diff = "\n".join(
+            difflib.unified_diff(
+                yaml.safe_dump(before, sort_keys=False).splitlines(),
+                yaml.safe_dump(data, sort_keys=False).splitlines(),
+                fromfile="Current dashboards.yaml",
+                tofile="Proposed dashboards.yaml",
+                lineterm="",
+            )
+        )
+    warnings = tuple(
+        issue.message
+        for issue in result.issues
+        if issue.severity == "warning" and issue.location.startswith("dashboards")
+    )
+    return ReviewedReportChange(revision, data, description, diff, warnings)
+
+
+def require_report_revision(workspace: Path, revision: str | None) -> None:
+    if config_canonical.catalog_config_hash(load(workspace)) != revision:
+        raise ValueError("The catalog changed after preview. Reload and review the edit again.")
+
+
+def apply_report_change(workspace: Path, change: ReviewedReportChange) -> None:
+    """Compare and publish the reviewed document inside the shared authoring lock."""
+    with workspace_configuration_transaction(workspace):
+        require_report_revision(workspace, change.base_revision)
+        _write_yaml(_catalog_file(workspace, "dashboards.yaml"), change.dashboards)
+
+
 def validate_report_candidate(
     catalog: model.Catalog,
     *,
@@ -3914,43 +4042,36 @@ def validate_report_candidate(
     tile: dict[str, Any],
     source_columns_by_id: Mapping[str, Iterable[str]] | None = None,
 ) -> tuple[bool, list[str]]:
-    """Validate one proposed report edit against a complete in-memory catalog."""
-
-    missing = [field for field in ("id", "title", "metric", "chart") if not tile.get(field)]
-    if missing:
-        return False, [
-            "Tile YAML replaces the whole tile definition; required field(s) missing: "
-            + ", ".join(f"`{name}`" for name in missing)
-        ]
-    if tile.get("chart") == "boxplot" and tile.get("y") not in (None, ""):
-        return False, [
-            "Boxplot `y` is supplied by the selected distribution metric. "
-            "Remove `y`; use `x`, `color`, or facets only to group the distribution."
-        ]
+    """Validate a destination-local proposal for existing authoring clients."""
+    path = (dashboard_id, page_id, tile.get("id"))
+    existing = any(
+        (db.id, pg.id, t.id) == path
+        for db in catalog.dashboards.dashboards
+        for pg in db.pages
+        for t in pg.tiles
+    )
+    report = {
+        "base_revision": config_canonical.catalog_config_hash(catalog),
+        "operation": "Edit" if existing else "New",
+        "origin": path if existing else None,
+        "dashboard_id": dashboard_id,
+        "dashboard_title": dashboard_title,
+        "dashboard_layout": dashboard_layout,
+        "tile": tile,
+        "page": {
+            "id": page_id,
+            "title": page_title,
+            "filters": filters,
+            "time_filter": time_filter,
+        },
+    }
     try:
-        payload = catalog.model_dump(mode="json", by_alias=True, exclude_none=True)
-        dashboards_payload = cast(dict[str, Any], payload["dashboards"])
-        dashboards = cast(list[dict[str, Any]], dashboards_payload["dashboards"])
-        dashboard = _find_or_create_dashboard(
-            dashboards,
-            dashboard_id,
-            dashboard_title,
-            layout=dashboard_layout,
+        prepare_report_change(
+            catalog, report, source_columns_by_id=source_columns_by_id, include_diff=False
         )
-        page = _find_or_create_page(dashboard, page_id, page_title)
-        page["title"] = page_title
-        page["filters"] = filters
-        page["time_filter"] = time_filter
-        tiles = page.setdefault("tiles", [])
-        if not isinstance(tiles, list):
-            raise ValueError("dashboard page must contain a list at `tiles`")
-        _replace_or_append(tiles, tile)
-        candidate = model.Catalog.model_validate(payload)
     except (KeyError, TypeError, ValueError) as exc:
-        return False, [str(exc)]
-    result = validate_catalog(candidate, source_columns_by_id=source_columns_by_id)
-    errors = [issue for issue in result.issues if issue.severity == "error"]
-    return not errors, [f"{issue.location}: {issue.message}" for issue in errors]
+        return False, str(exc).splitlines()
+    return True, []
 
 
 def write_dashboards_definition(

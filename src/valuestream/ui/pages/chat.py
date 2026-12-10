@@ -42,6 +42,8 @@ from valuestream.ai.studio import (
     preflight_ai_provider,
 )
 from valuestream.charts import render_chart
+from valuestream.config.loader import load
+from valuestream.config.validate import tile_locations
 from valuestream.ui import builder, components
 from valuestream.ui.context import ValueStreamContext
 from valuestream.ui.theme import dashboard_theme
@@ -653,29 +655,23 @@ def _render_pin_control(ctx: ValueStreamContext, response: dict[str, Any], index
         return
     metric = str(intent.metric)
     try:
-        existing_tile_ids = [
-            tile.id
-            for dashboard in ctx.catalog.dashboards.dashboards
-            if dashboard.id == "chat_pins"
-            for page in dashboard.pages
-            if page.id == "pinned"
-            for tile in page.tiles
-        ]
-        tile_id = builder.stable_catalog_id(
-            metric,
-            fallback="chat_tile",
-            parent_id="chat_pins_pinned",
-            existing_ids=existing_tile_ids,
-        )
-        tile = chat_pin_tile(intent, tile_id=tile_id)
-        builder.write_tile_definition(
-            ctx.workspace,
-            dashboard_id="chat_pins",
-            dashboard_title="Chat Pins",
-            page_id="pinned",
-            page_title="Pinned Answers",
-            tile=tile,
-        )
+        with builder.catalog_transaction(ctx.workspace):
+            existing_tile_ids = tile_locations(load(ctx.workspace).dashboards)
+            tile_id = builder.stable_catalog_id(
+                metric,
+                fallback="chat_tile",
+                parent_id="chat_pins_pinned",
+                existing_ids=existing_tile_ids,
+            )
+            tile = chat_pin_tile(intent, tile_id=tile_id)
+            builder.write_tile_definition(
+                ctx.workspace,
+                dashboard_id="chat_pins",
+                dashboard_title="Chat Pins",
+                page_id="pinned",
+                page_title="Pinned Answers",
+                tile=tile,
+            )
         st.success("Pinned to the Chat Pins dashboard. Reload the catalog to see it.")
     except Exception as exc:  # pragma: no cover - Streamlit display path
         _log_chat_operation_failure("Chat answer pin", exc)

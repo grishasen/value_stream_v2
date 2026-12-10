@@ -315,6 +315,7 @@ def _validate_unique_ids(
         "dashboards.dashboards",
         issues,
     )
+    issues.extend(report_identity_warnings(catalog.dashboards))
     for dashboard in catalog.dashboards.dashboards:
         _append_duplicate_ids(
             [page.id for page in dashboard.pages],
@@ -327,6 +328,53 @@ def _validate_unique_ids(
                 f"dashboards[{dashboard.id}].pages[{page.id}].tiles",
                 issues,
             )
+
+
+def tile_locations(dashboards: model.Dashboards) -> dict[str, set[tuple[str, str, str]]]:
+    locations: dict[str, set[tuple[str, str, str]]] = {}
+    for dashboard in dashboards.dashboards:
+        for page in dashboard.pages:
+            for tile in page.tiles:
+                locations.setdefault(tile.id, set()).add((dashboard.id, page.id, tile.id))
+    return locations
+
+
+def _title_warnings(
+    items: Iterable[model.Dashboard | model.DashboardPage], location: str
+) -> list[CatalogIssue]:
+    ids_by_title: dict[str, list[str]] = {}
+    for item in items:
+        ids_by_title.setdefault(item.title.strip().casefold(), []).append(item.id)
+    return [
+        CatalogIssue(location, f"Duplicate title {title!r} used by {', '.join(ids)}.", "warning")
+        for title, ids in ids_by_title.items()
+        if len(ids) > 1
+    ]
+
+
+def report_identity_warnings(dashboards: model.Dashboards) -> list[CatalogIssue]:
+    issues = _title_warnings(dashboards.dashboards, "dashboards")
+    for dashboard in dashboards.dashboards:
+        issues.extend(_title_warnings(dashboard.pages, f"dashboards[{dashboard.id}].pages"))
+    for tile_id, paths in tile_locations(dashboards).items():
+        if len(paths) > 1:
+            locations = ", ".join("/".join(path) for path in sorted(paths))
+            issues.append(
+                CatalogIssue(
+                    "dashboards", f"Tile ID {tile_id!r} is shared by {locations}.", "warning"
+                )
+            )
+    return issues
+
+
+def new_tile_collision_errors(before: model.Dashboards, after: model.Dashboards) -> list[str]:
+    errors = []
+    existing = tile_locations(before)
+    for tile_id, paths in tile_locations(after).items():
+        if len(paths) > 1 and paths.difference(existing.get(tile_id, set())):
+            locations = ", ".join("/".join(path) for path in sorted(paths))
+            errors.append(f"Tile ID {tile_id!r} conflicts at {locations}. Choose a unique ID.")
+    return errors
 
 
 def _append_duplicate_ids(

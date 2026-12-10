@@ -9,6 +9,16 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 TemplateName = Literal["daily_rows", "interaction_metrics"]
 PEGA_TIMESTAMP_FORMAT = "%Y%m%dT%H%M%S%.3f %Z"
 
+METRIC_DESCRIPTION_GUIDE = (
+    "State the business question, eligible population, counting unit and calculation. "
+    "For rates name the numerator and denominator. For similar metrics, identify the "
+    "agreed default for an unqualified question and the wording that selects each "
+    "alternative. If the default is unknown, say what to clarify. Name the output to "
+    "filter or sort, its unit and when it is valid, including zero vs null if relevant. "
+    "For experiment p-values use Pearson chi2_p_val across eligible variants by default "
+    "and z_p_val for explicit Test vs Control, when those tests are configured."
+)
+
 
 class TemplateBindings(BaseModel):
     """Physical column names. Defaults match the Pega IH sample."""
@@ -57,6 +67,7 @@ def example_fragments(
         "positive_values": rules.positive,
         "negative_values": rules.negative,
     }
+    classified = ", ".join([*rules.positive, *rules.negative])
     daily = {
         "source": source_id,
         "time": {"property": fields.timestamp, "grain": "daily"},
@@ -115,7 +126,11 @@ def example_fragments(
             "formula": {
                 "kind": "formula",
                 "processor": f"{source_id}_engagement",
-                "description": "Share of classified interactions with positive outcomes.",
+                "description": (
+                    f"Use for overall response rate (CTR). Count rows with {fields.outcome} in "
+                    f"({', '.join(rules.positive)}) divided by all rows with {fields.outcome} "
+                    f"in ({classified}). A value of 0.25 displays as 25%."
+                ),
                 "expression": {
                     "op": "safe_div",
                     "num": {"col": "Positives"},
@@ -126,7 +141,11 @@ def example_fragments(
             "curve_from_digests": {
                 "kind": "curve_from_digests",
                 "processor": f"{source_id}_scores",
-                "description": "ROC AUC of response propensity.",
+                "description": (
+                    f"Use for ROC AUC of {fields.score}. Estimates how well the score ranks "
+                    f"rows with outcomes ({', '.join(rules.positive)}) above rows with "
+                    f"outcomes ({', '.join(rules.negative)})."
+                ),
                 "positive_state": "P",
                 "negative_state": "N",
                 "output": "roc_auc",
@@ -134,7 +153,10 @@ def example_fragments(
             "approx_distinct_count": {
                 "kind": "approx_distinct_count",
                 "processor": f"{source_id}_engagement",
-                "description": "Estimated distinct visitors.",
+                "description": (
+                    f"Use for visitor reach. Estimates distinct {fields.visitor} values "
+                    f"among rows with {fields.outcome} in ({classified})."
+                ),
                 "state": "Visitors",
             },
         },
@@ -161,6 +183,7 @@ def worked_examples(
     rules = outcomes or OutcomeRules()
     dimension = "channel" if fields.channel == "pyChannel" else fields.channel
     fragments = example_fragments(source_id, fields, rules)
+    classified = ", ".join([*rules.positive, *rules.negative])
     processors = fragments["processor"]
     metrics = fragments["metric"]
     binary = processors["binary_outcome"]
@@ -184,21 +207,25 @@ def worked_examples(
         },
     }
     metric_defs = {
-        "CTR": {
-            **metrics["formula"],
-            "description": f"Positive outcomes ({', '.join(rules.positive)}) divided by classified interactions.",
-        },
+        "CTR": metrics["formula"],
         "ConversionRate": {
             **metrics["formula"],
             "processor": f"{source_id}_conversions",
-            "description": f"Conversions ({', '.join(rules.conversion)}) divided by classified interactions.",
+            "description": (
+                f"Use for event conversion rate. Count rows with {fields.outcome} in "
+                f"({', '.join(rules.conversion)}) divided by all rows with {fields.outcome} "
+                f"in ({classified}). A value of 0.25 displays as 25%."
+            ),
         },
         "RocAuc": metrics["curve_from_digests"],
         "UniqueVisitors": metrics["approx_distinct_count"],
         "UniqueActions": {
             **metrics["approx_distinct_count"],
             "state": "Actions",
-            "description": "Estimated distinct action names.",
+            "description": (
+                f"Use for action reach. Estimates distinct {fields.action} values "
+                f"among rows with {fields.outcome} in ({classified})."
+            ),
         },
     }
     target = {"op": "set_tile", "dashboard": f"{source_id}_overview", "page": "overview"}

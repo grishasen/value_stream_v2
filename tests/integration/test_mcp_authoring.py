@@ -414,6 +414,14 @@ async def test_skill_discovery_and_bound_template(tmp_path: Path, transport: str
             client, "catalog_draft_apply", {**handle, "review_token": reviewed["review_token"]}
         )
         assert run_workspace(workspace).status == "ok"
+        listed = await _call(client, "metric_list", {})
+        descriptions = {m["name"]: m["description"] for m in listed["metrics"]}
+        assert "label in (visit, sale)" in descriptions["CTR"]
+        assert "label in (sale)" in descriptions["ConversionRate"]
+        for name in ("CTR", "ConversionRate", "UniqueVisitors", "UniqueActions"):
+            assert "label in (visit, sale, lost)" in descriptions[name]
+        assert "distinct person" in descriptions["UniqueVisitors"]
+        assert "distinct offer" in descriptions["UniqueActions"]
         for name, value in zip(expected_metrics, [0.5, 0.25, 1, 2, 3], strict=True):
             query = await _call(client, "metric_query", {"metric": name})
             assert query["rows"][0][name] == pytest.approx(value, abs=0.02)

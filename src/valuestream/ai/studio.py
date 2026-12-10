@@ -21,10 +21,11 @@ import polars as pl
 import yaml
 from pydantic import ValidationError
 
+from valuestream.ai.catalog_templates import METRIC_DESCRIPTION_GUIDE
 from valuestream.charts.recipes import TILE_REQUIRED_ALTERNATIVES
 from valuestream.config import model
 from valuestream.config.report_fields import frequency_threshold_share_outputs
-from valuestream.config.validate import validate_catalog
+from valuestream.config.validate import new_tile_collision_errors, validate_catalog
 from valuestream.utils.logger import get_logger
 
 _CATALOG_SECTION_KEYS = ("pipelines", "processors", "metrics", "dashboards")
@@ -130,10 +131,10 @@ _CATALOG_SCHEMA_DICTIONARY: dict[str, Any] = {
             "processor": "existing processor id",
             "kind": "one metric kind from metric_kind_dictionary",
             "description": (
-                "For each new metric, write one or two plain-language sentences in the metric's "
-                "own description field in metrics.yaml. Explain what is measured and for which "
-                "population, using the user's business terms and the configured calculation. "
-                "Use the recipe's metric description when applicable. Leave unsupported details "
+                "For each new metric, write concise business guidance in its own description "
+                f"field in metrics.yaml. {METRIC_DESCRIPTION_GUIDE} "
+                "Adapt the recipe wording to approved bindings and existing metric IDs. "
+                "Leave unsupported details "
                 "such as currency or tax treatment unspecified. Keep existing descriptions verbatim "
                 "unless the user requests an edit."
             ),
@@ -936,7 +937,9 @@ class AIProviderFailureClassification:
     retryable: bool
 
 
-LLM_INSTALL_HINT = "Install model support with `uv sync --extra llm` or `pip install 'valuestream[llm]'`."
+LLM_INSTALL_HINT = (
+    "Install model support with `uv sync --extra llm` or `pip install 'valuestream[llm]'`."
+)
 
 
 class AIProviderCallError(RuntimeError):
@@ -1702,6 +1705,7 @@ def validate_draft_catalog(
     draft: dict[str, Any],
     *,
     source_columns_by_id: Mapping[str, Iterable[str]] | None = None,
+    baseline_dashboards: model.Dashboards | None = None,
 ) -> tuple[bool, list[str]]:
     """Validate an in-memory draft catalog against optional observed source columns."""
 
@@ -1715,7 +1719,15 @@ def validate_draft_catalog(
         error_type = _safe_error_type_for_log(exc)
         return False, [f"Catalog validation could not complete ({error_type})."]
     result = validate_catalog(catalog, source_columns_by_id=source_columns_by_id)
-    return result.ok, [f"{issue.location}: {issue.message}" for issue in result.issues]
+    collisions = (
+        new_tile_collision_errors(baseline_dashboards, catalog.dashboards)
+        if baseline_dashboards is not None
+        else []
+    )
+    return result.ok and not collisions, [
+        *(f"{issue.location}: {issue.message}" for issue in result.issues),
+        *collisions,
+    ]
 
 
 def _catalog_sections_for_validation(draft: dict[str, Any]) -> dict[str, Any]:

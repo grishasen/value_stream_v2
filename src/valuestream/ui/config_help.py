@@ -7,6 +7,8 @@ AI Configuration Studio, and the KPI recipe workflow.
 
 from __future__ import annotations
 
+from valuestream.ai.catalog_templates import METRIC_DESCRIPTION_GUIDE
+
 
 def _tip(description: str, example: str | None = None) -> str:
     if not example:
@@ -456,8 +458,9 @@ FIELD_HELP: dict[str, str] = {
         "VS_Click_Through_Rate",
     ),
     "metric.description": _tip(
-        "Business definition describing what the metric measures and how it should be interpreted.",
-        "Positive outcomes divided by all eligible outcomes.",
+        METRIC_DESCRIPTION_GUIDE,
+        "Use for event conversion rate. Count converted opportunities divided by all classified "
+        "conversion opportunities, expressed as a percentage.",
     ),
     "metric.depends_on": _tip(
         "Comma-separated metric IDs that must be evaluated before this metric.",

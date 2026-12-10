@@ -271,8 +271,8 @@ StdErr = sqrt( CTR · (1 − CTR) / n )
 Given `c_T, c_C` successes, `n_T, n_C` total per variant:
 
 ```text
-if any of c_T, c_C, n_T, n_C is 0:
-    return { z_score: 0, z_p_val: 0 }
+if either group is empty or the pooled outcomes are all successes or all failures:
+    return { z_score: null, z_p_val: null }
 
 p_pool = (c_T + c_C) / (n_T + n_C)
 z = (c_T/n_T − c_C/n_C) / sqrt( p_pool · (1 − p_pool) · (1/n_T + 1/n_C) )
@@ -693,16 +693,28 @@ These derive metrics for `binary_outcome` processors with `variant_column` set o
 
 Defined in §3.5. Used by `proportion_test` metric kind on a 2-row contingency.
 
+A `contingency_test` includes the z-test when exactly two nonempty variants
+have both outcome classes represented across their combined observations.
+A variant with zero clicks can contribute. Otherwise `z_score` and `z_p_val`
+are null. The same pooled-variance rule applies to `Lift_Z_Score` and
+`Lift_P_Val` for the configured Test and Control groups.
+
 ### 8.2 Pearson chi-square test of homogeneity
 
 Inputs: a 2D contingency table (variants × {Positives, Negatives}).
+
+Pearson χ² and the G-test use every nonempty variant, including variants
+with a zero observed cell. Both require at least two nonempty variants and
+positive totals in both outcome columns. Otherwise `chi2_p_val` and `g_p_val`
+are null. A p-value threshold excludes those rows.
 
 ```text
 g, p, dof, expected = scipy.stats.chi2_contingency(table, correction=False)
 return { chi2_stat: g, chi2_dof: dof, chi2_p_val: p }
 ```
 
-For a `2 × 2` table, also compute the sample odds ratio and 95% CI:
+The odds-ratio calculation selects arms with both counts positive. When exactly
+two qualify, it computes the sample odds ratio and 95% CI on that pair:
 
 ```text
 res = scipy.stats.contingency.odds_ratio(table, kind="sample")
@@ -801,7 +813,8 @@ Implementers should add tests for these edge cases per algorithm:
 | Personalization | `N < 2` | `0.0` |
 | Novelty | `unique_users == 0` | `0.0` |
 | Lift | `ControlCTR == 0` | `Lift = 0`, `Lift_P_Val` from z-test |
-| Z-test proportions | any zero count | `{z_score: 0, z_p_val: 0}` |
+| Two-proportion z-test | Empty group or zero pooled variance | `z_score` and `z_p_val` are null |
+| Pearson χ² and G-test | Fewer than two nonempty groups or an empty outcome column | Both p-values are null |
 | Skew (Bowley) | `p75 == p25` | NULL |
 | RFM quartiles | all values equal | all customers receive the first bin's label |
 

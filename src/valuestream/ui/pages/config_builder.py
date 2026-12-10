@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 import datetime as dt
 import json
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from collections.abc import Mapping, MutableMapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -16,6 +16,7 @@ import plotly.graph_objects as go  # type: ignore[import-untyped]
 import polars as pl
 import streamlit as st
 import yaml
+from streamlit.runtime.state.session_state_proxy import SessionStateProxy
 
 from valuestream.ai.settings import (
     DEFAULT_CHAT_AGENT_PROMPT,
@@ -376,6 +377,7 @@ def _initialize_builder_checkpoint(ctx: ValueStreamContext) -> None:
     previous_workspace = previous.get("workspace") if isinstance(previous, Mapping) else None
     if previous_workspace and previous_workspace != workspace:
         _persist_builder_checkpoint()
+        _clear_report_editor_state()
         st.session_state.pop(builder.BUILDER_DRAFTS_KEY, None)
         st.session_state.pop(BUILDER_CHECKPOINT_PENDING_KEY, None)
         st.session_state.pop(BUILDER_CHECKPOINT_BASE_HASH_KEY, None)
@@ -508,6 +510,9 @@ def _restore_builder_checkpoint() -> None:
     if not isinstance(drafts, Mapping) or not isinstance(base_hash, str):
         return
     st.session_state[builder.BUILDER_DRAFTS_KEY] = copy.deepcopy(dict(drafts))
+    st.session_state["builder_saved_report_keys"] = [
+        key for key in drafts if key.startswith("report:")
+    ]
     st.session_state[BUILDER_CHECKPOINT_BASE_HASH_KEY] = base_hash
     if current_step in BUILDER_STEPS:
         st.session_state["builder_step"] = current_step
@@ -838,7 +843,11 @@ def _render_editor_primary_action(
         disabled=not valid,
         help=help_text if valid else (invalid_reason or help_text),
         width="stretch",
-        key=_builder_primary_action_key(),
+        key=(
+            f"{_builder_primary_action_key()}_{status.key}_{status.revision}"
+            if status.key.startswith(("report:", "report-delete:"))
+            else _builder_primary_action_key()
+        ),
     )
     if apply_requested:
         _record_builder_reviewed()
@@ -854,6 +863,14 @@ def _render_registered_draft(
     preserve_widget_keys: tuple[str, ...],
 ) -> None:
     """Offer an explicit restore when Streamlit cleaned step-local widget state."""
+    if status.key.startswith("report:"):
+        draft_slot.button(
+            "Review saved report draft",
+            key=f"builder_resume_{status.key}",
+            on_click=_open_saved_report,
+            args=(status.key,),
+        )
+        return
     revision = str(registered.get("revision", "saved") or "saved")
     same_baseline = registered.get("baseline_hash") == status.baseline_hash
     widget_state = registered.get("widget_state")
@@ -3442,17 +3459,15 @@ def _dimension_profile_panel(
         if recommended:
             st.caption(
                 "Recommended fields are low-cardinality, non-identity fields in the transformed "
-                "sample. Add them to Common Dimensions below, then apply."
+                "sample. Add them to Common Dimensions, then apply."
             )
-            if st.button(
+            st.button(
                 "Add recommended to selection",
                 icon=":material/add:",
                 key=f"builder_dimension_add_recommended_{source.id}",
-            ):
-                st.session_state[WORKSPACE_DIMENSIONS_KEY] = builder.dedupe(
-                    [*_workspace_dimension_selection(), *recommended]
-                )
-                st.rerun()
+                on_click=_set_workspace_dimensions,
+                args=(builder.dedupe([*_workspace_dimension_selection(), *recommended]),),
+            )
     return source, sample, rows
 
 
@@ -5279,7 +5294,8 @@ def _tile_editor_token(
     return f"{dashboard_id or 'new'}__{page_id or 'new'}__{tile_id}"
 
 
-def _start_new_tile_editor(session_state: MutableMapping[str, Any]) -> None:
+def _start_new_tile_editor(session_state: MutableMapping[str, Any] | SessionStateProxy) -> None:
+    session_state.pop("builder_tile_duplicate_origin", None)
     counter = int(session_state.get("builder_tile_new_counter", 0)) + 1
     session_state["builder_tile_new_counter"] = counter
     session_state["builder_tile_seed"] = (None, None, {})
@@ -5364,16 +5380,14 @@ def _report_library_tile_labels(
     """
 
     base = {_tile_option_key(option): _report_library_tile_label(option) for option in tile_options}
-    counts: dict[str, int] = {}
-    for label in base.values():
-        counts[label] = counts.get(label, 0) + 1
+    counts = Counter(base.values())
     if all(count == 1 for count in counts.values()):
         return base
     dashboard_titles = {
         dashboard.id: dashboard.title or humanize_identifier(dashboard.id)
         for dashboard in catalog.dashboards.dashboards
     }
-    return {
+    labels = {
         _tile_option_key(option): (
             base[_tile_option_key(option)]
             if counts[base[_tile_option_key(option)]] == 1
@@ -5384,6 +5398,8 @@ def _report_library_tile_labels(
         )
         for option in tile_options
     }
+    seen = Counter(labels.values())
+    return {key: f"{label} ({key})" if seen[label] > 1 else label for key, label in labels.items()}
 
 
 def _tile_delete_button_label(option: TileOption | None) -> str:
@@ -5910,6 +5926,168 @@ def _chart_library_preview(  # noqa: PLR0912, PLR0915
     return figure
 
 
+_REPORT_WIDGET_PREFIXES = (
+    "builder_tile_",
+    "builder_dashboard_",
+    "builder_page_",
+    "builder_report_",
+    "builder_raw_tile_",
+)
+
+
+def _clear_report_editor_state() -> None:
+    for key in list(st.session_state):
+        if str(key).startswith(_REPORT_WIDGET_PREFIXES) or key == "builder_saved_report_keys":
+            st.session_state.pop(key, None)
+
+
+def _open_saved_report(key: str) -> None:
+    st.session_state["builder_saved_report_keys"] = [key]
+
+
+def _saved_report_proposal(
+    key: str,
+    payload: Mapping[str, Any],
+    checkpoint_revision: str | None,
+) -> dict[str, Any]:
+    """Recover the authored proposal without replaying checkpoint widget values."""
+    report = dict(payload)
+    source = key.removeprefix("report:")
+    if "operation" in report:
+        if not source.startswith("new:") and (
+            report["operation"] not in {"Edit", "Move"}
+            or "/".join(report.get("origin") or []) != source
+        ):
+            raise ValueError(f"Draft origin disagrees with its original tile {source}.")
+        if source.startswith("new:") and report["operation"] not in {"New", "Duplicate"}:
+            raise ValueError("This new-tile draft names an incompatible operation.")
+        return report
+    # Older drafts identified the source in the registry key and saved only the destination.
+    origin = None if source.startswith("new:") else source.split("/")
+    if origin is not None and len(origin) != 3:
+        raise ValueError(f"Cannot identify the original tile {source}.")
+    destination_page = [report["dashboard_id"], report["page"]["id"]]
+    operation = "New" if origin is None else "Edit" if origin[:2] == destination_page else "Move"
+    report.update(operation=operation, origin=origin, base_revision=checkpoint_revision)
+    return report
+
+
+def _review_saved_report(
+    workspace: Path,
+    catalog: model.Catalog,
+    save_slot: Any,
+    draft_slot: Any,
+) -> bool:
+    pending = st.session_state.get("builder_saved_report_keys", [])
+    registry = st.session_state.get(builder.BUILDER_DRAFTS_KEY, {})
+    keys = [key for key in pending if key in registry]
+    if not keys:
+        st.session_state.pop("builder_saved_report_keys", None)
+        return False
+    st.session_state["builder_saved_report_keys"] = keys
+    key = st.selectbox("Saved report draft", keys)
+    entry = registry[key]
+    draft_slot.button(
+        "Discard draft",
+        key=f"builder_discard_saved_{key}",
+        on_click=_discard_registered_builder_draft,
+        args=(key, _REPORT_WIDGET_PREFIXES),
+    )
+    try:
+        proposal = _saved_report_proposal(
+            key,
+            entry["draft_payload"],
+            st.session_state.get(BUILDER_CHECKPOINT_BASE_HASH_KEY),
+        )
+        destination = "/".join(
+            (proposal["dashboard_id"], proposal["page"]["id"], proposal["tile"]["id"])
+        )
+        source = "/".join(proposal.get("origin") or [])
+    except (TypeError, KeyError, ValueError) as exc:
+        st.error(f"Cannot resolve the report draft. {exc}")
+        return True
+    st.caption(f"Destination · {destination}")
+    if source:
+        st.caption(f"Original tile · {source}")
+    if proposal["operation"] == "Move" and "operation" not in entry["draft_payload"]:
+        st.warning("The saved destination differs from the original tile.")
+        if not st.checkbox("Review as move", key=f"builder_report_review_move_{key}"):
+            return True
+    if st.toggle("Edit recovered proposal", key=f"builder_report_edit_saved_{key}"):
+        # Keep the source, operation, and reviewed revision outside the editable YAML.
+        fields = ("dashboard_id", "dashboard_title", "dashboard_layout", "page", "tile")
+        raw = st.text_area(
+            "Recovered report YAML",
+            value=yaml.safe_dump({field: proposal[field] for field in fields}, sort_keys=False),
+            key=f"builder_report_saved_yaml_{key}",
+            height=320,
+        )
+        try:
+            edited = yaml.safe_load(raw)
+            if not isinstance(edited, dict) or set(edited) != set(fields):
+                raise ValueError(f"Keep the report fields {', '.join(fields)}.")
+            proposal.update(edited)
+            destination = "/".join(
+                (proposal["dashboard_id"], proposal["page"]["id"], proposal["tile"]["id"])
+            )
+        except (yaml.YAMLError, ValueError, TypeError, KeyError) as exc:
+            st.error(str(exc))
+            return True
+        if edited != {field: entry["draft_payload"][field] for field in fields}:
+            status = builder.builder_draft_status(key, {}, proposal)
+            registry[key] = {
+                **entry,
+                "draft_payload": status.draft_payload,
+                "draft_hash": status.draft_hash,
+                "revision": status.revision,
+            }
+            st.session_state[builder.BUILDER_DRAFTS_KEY] = registry
+            _persist_builder_checkpoint()
+            entry = registry[key]
+    change = _review_report_change(workspace, catalog, proposal, show_diff=True)
+    if change is not None and save_slot.button(
+        "Apply to workspace", type="primary", key=f"builder_apply_saved_{key}_{entry['revision']}"
+    ):
+        try:
+            builder.apply_report_change(workspace, change)
+        except (OSError, ValueError) as exc:
+            st.error(str(exc))
+            return True
+        status = builder.builder_draft_status(key, {}, proposal)
+        _complete_builder_apply(
+            status=status,
+            scope="report",
+            label=proposal["tile"]["title"],
+            message="Reviewed report draft applied.",
+            widget_prefixes=_REPORT_WIDGET_PREFIXES,
+            state_updates={"builder_tile_selection_override": destination},
+        )
+    return True
+
+
+def _review_report_change(
+    workspace: Path, catalog: model.Catalog, report: Mapping[str, Any], *, show_diff: bool
+) -> builder.ReviewedReportChange | None:
+    try:
+        change = builder.prepare_report_change(
+            catalog,
+            report,
+            workspace=workspace,
+            source_columns_by_id=_observed_source_columns(),
+            include_diff=show_diff,
+        )
+    except (ValueError, KeyError, TypeError, OSError, yaml.YAMLError) as exc:
+        st.error(str(exc))
+        return None
+    for warning in change.warnings:
+        st.warning(warning)
+    if show_diff:
+        st.write(change.description)
+        with st.expander("Review changes to dashboards.yaml", expanded=True):
+            st.code(change.diff, language="diff")
+    return change
+
+
 @st.fragment()
 def _tile_builder(  # noqa: PLR0912, PLR0915
     workspace: Path,
@@ -5918,6 +6096,8 @@ def _tile_builder(  # noqa: PLR0912, PLR0915
     draft_slot: Any,
 ) -> None:
     _claim_fragment_action_slots(save_slot, draft_slot)
+    if _review_saved_report(workspace, catalog, save_slot, draft_slot):
+        return
     metric_names = sorted(catalog.metrics.metrics)
     if not metric_names:
         st.info("No metrics configured.")
@@ -5965,14 +6145,18 @@ def _tile_builder(  # noqa: PLR0912, PLR0915
             st.session_state["builder_tile_selection_override"] = NEW_TILE_KEY
             st.rerun()
         if duplicate_tile and selected_seed is not None:
-            counter = int(st.session_state.get("builder_tile_new_counter", 0)) + 1
-            st.session_state["builder_tile_new_counter"] = counter
+            _start_new_tile_editor(st.session_state)
             seed = dict(selected_seed[3])
             seed.pop("id", None)
             seed["title"] = f"{seed.get('title', 'Tile')} Copy"
             st.session_state["builder_tile_seed"] = (selected_seed[0], selected_seed[1], seed)
-            st.session_state["builder_tile_editor_token"] = f"new_{counter}"
+            st.session_state["builder_tile_duplicate_origin"] = list(selected_seed[:3])
+            st.session_state["builder_tile_selection_override"] = NEW_TILE_KEY
+            st.rerun()
         if delete_tile and selected_seed is not None:
+            st.session_state["builder_tile_delete_revision"] = config_canonical.catalog_config_hash(
+                catalog
+            )
             st.session_state[BUILDER_PENDING_TILE_DELETE_KEY] = {
                 "dashboard_id": selected_seed[0],
                 "page_id": selected_seed[1],
@@ -6007,7 +6191,9 @@ def _tile_builder(  # noqa: PLR0912, PLR0915
                 save_slot=save_slot,
                 draft_slot=draft_slot,
                 status=deletion_status,
-                valid=True,
+                valid=st.session_state.get("builder_tile_delete_revision")
+                == config_canonical.catalog_config_hash(catalog),
+                invalid_reason="The catalog changed. Discard this deletion and review it again.",
                 widget_prefixes=(BUILDER_PENDING_TILE_DELETE_KEY,),
                 help_text=f"Validate and remove tile {tile_label!r} from the active workspace.",
             ):
@@ -6015,6 +6201,9 @@ def _tile_builder(  # noqa: PLR0912, PLR0915
                     with builder.validated_catalog_transaction(
                         workspace, source_columns_by_id=_observed_source_columns()
                     ):
+                        builder.require_report_revision(
+                            workspace, st.session_state.get("builder_tile_delete_revision")
+                        )
                         deleted = builder.delete_tile_definition(
                             workspace,
                             dashboard_id=selected_seed[0],
@@ -6045,7 +6234,9 @@ def _tile_builder(  # noqa: PLR0912, PLR0915
 
     with st.container(border=True):
         st.write("### Tile Editor")
-        seed_context = st.session_state.get("builder_tile_seed")
+        seed_context = (
+            st.session_state.get("builder_tile_seed") if selected_tile_key == NEW_TILE_KEY else None
+        )
         if seed_context:
             seed_dashboard, seed_page, seed_tile = seed_context
         elif selected_seed is not None:
@@ -6060,9 +6251,28 @@ def _tile_builder(  # noqa: PLR0912, PLR0915
             "builder_tile_editor_token",
             _tile_editor_token(seed_dashboard, seed_page, seed_tile),
         )
-        is_new_tile = selected_tile_key == NEW_TILE_KEY or str(editor_token).startswith("new_")
+        is_new_tile = selected_tile_key == NEW_TILE_KEY
+        origin = (
+            st.session_state.get("builder_tile_duplicate_origin")
+            if is_new_tile
+            else list(selected_seed[:3])
+            if selected_seed
+            else None
+        )
         if is_new_tile:
-            st.caption(NEW_TILE_LABEL)
+            operation = "Duplicate" if origin else "New"
+            st.caption(f"Duplicate {'/'.join(origin)}" if origin else NEW_TILE_LABEL)
+        else:
+            operation = st.radio(
+                "Tile operation",
+                ["Edit", "Move"],
+                horizontal=True,
+                key=f"builder_tile_operation_{editor_token}",
+            )
+        revision = st.session_state.setdefault(
+            f"builder_tile_base_revision_{editor_token}",
+            config_canonical.catalog_config_hash(catalog),
+        )
         editing_mode_kwargs: dict[str, Any] = {
             # Token-independent key: switching to a new draft keeps the chosen
             # editing mode instead of silently flipping back to Visual.
@@ -6150,7 +6360,7 @@ def _tile_builder(  # noqa: PLR0912, PLR0915
                 ]
             )
         selection_matches_seed = bool(
-            not is_new_tile
+            (not is_new_tile or operation == "Duplicate")
             and metric_name == visual_seed_tile.get("metric")
             and chart_kind == visual_seed_tile.get("chart")
         )
@@ -6174,7 +6384,9 @@ def _tile_builder(  # noqa: PLR0912, PLR0915
         )
 
         dashboards_by_id = {dashboard.id: dashboard for dashboard in catalog.dashboards.dashboards}
-        dashboard_choices = [*dashboards_by_id, NEW_DASHBOARD_KEY]
+        dashboard_choices = (
+            [seed_dashboard] if operation == "Edit" else [*dashboards_by_id, NEW_DASHBOARD_KEY]
+        )
         first_dashboard = (
             seed_dashboard
             if seed_dashboard in dashboards_by_id
@@ -6185,7 +6397,8 @@ def _tile_builder(  # noqa: PLR0912, PLR0915
             dashboard_choices,
             index=builder.option_index(dashboard_choices, first_dashboard),
             format_func=lambda value: _dashboard_choice_label(value, dashboards_by_id),
-            key=f"builder_dashboard_choice_{editor_token}",
+            disabled=operation == "Edit",
+            key=f"builder_dashboard_choice_{editor_token}_{operation}",
             help=config_help.field_help("report.dashboard"),
         )
         if dashboard_choice == NEW_DASHBOARD_KEY:
@@ -6231,7 +6444,7 @@ def _tile_builder(  # noqa: PLR0912, PLR0915
         pages_by_id = (
             {page.id: page for page in existing_dashboard.pages} if existing_dashboard else {}
         )
-        page_choices = [*pages_by_id, NEW_PAGE_KEY]
+        page_choices = [seed_page] if operation == "Edit" else [*pages_by_id, NEW_PAGE_KEY]
         first_page = (
             seed_page if seed_page in pages_by_id else next(iter(pages_by_id), NEW_PAGE_KEY)
         )
@@ -6245,7 +6458,8 @@ def _tile_builder(  # noqa: PLR0912, PLR0915
             page_choices,
             index=builder.option_index(page_choices, first_page),
             format_func=lambda value: _page_choice_label(value, pages_by_id),
-            key=f"builder_page_choice_{editor_token}_{page_context_key}",
+            disabled=operation == "Edit",
+            key=f"builder_page_choice_{editor_token}_{page_context_key}_{operation}",
             help=config_help.field_help("report.page"),
         )
         if page_choice == NEW_PAGE_KEY:
@@ -6288,7 +6502,6 @@ def _tile_builder(  # noqa: PLR0912, PLR0915
             page=pages_by_id.get(str(page_choice)),
             key_suffix=page_settings_key,
         )
-        existing_page = pages_by_id.get(str(page_choice))
 
         default_tile_title = str(
             seed_tile.get(
@@ -6309,12 +6522,16 @@ def _tile_builder(  # noqa: PLR0912, PLR0915
                 title.strip() or str(metric_name or chart_kind or "tile"),
                 fallback="tile",
                 parent_id=page_id,
-                existing_ids=([tile.id for tile in existing_page.tiles] if existing_page else []),
+                existing_ids=[
+                    t.id for d in dashboards_by_id.values() for p in d.pages for t in p.tiles
+                ],
             )
         )
 
         if mode == "Raw YAML":
-            default_raw_tile = seed_tile
+            default_raw_tile = (
+                {**seed_tile, "id": tile_id} if seed_tile and is_new_tile else seed_tile
+            )
             if not default_raw_tile and metric_name and chart_kind and tile_id.strip():
                 default_raw_tile = builder.build_tile(
                     tile_id=tile_id.strip(),
@@ -6375,23 +6592,31 @@ def _tile_builder(  # noqa: PLR0912, PLR0915
             )
         else:
             built_tile = {}
-        if mode != "Raw YAML" and selected_seed is not None and not is_new_tile and built_tile:
+        if mode != "Raw YAML" and (operation == "Duplicate" or not is_new_tile) and built_tile:
             built_tile = _merge_visual_tile_definition(seed_tile, built_tile, chart_kind)
-        if selected_seed is not None and not is_new_tile and built_tile:
-            built_tile = _preserve_untouched_tile_definition(seed_tile, built_tile)
+            comparison_seed = (
+                {**seed_tile, "id": tile_id} if operation == "Duplicate" else seed_tile
+            )
+            built_tile = _preserve_untouched_tile_definition(comparison_seed, built_tile)
 
         if st.button("Preview Tile", icon=":material/preview:", disabled=not built_tile):
             _preview_tile(workspace, catalog, built_tile)
         baseline_page = None
-        if existing_page is not None:
+        source_dashboard = dashboards_by_id.get(seed_dashboard)
+        source_page = (
+            next((p for p in source_dashboard.pages if p.id == seed_page), None)
+            if source_dashboard
+            else None
+        )
+        if source_page is not None:
             baseline_page = {
-                "id": existing_page.id,
-                "title": existing_page.title,
+                "id": source_page.id,
+                "title": source_page.title,
                 "filters": [
                     item.model_dump(mode="json", by_alias=True, exclude_none=True)
-                    for item in existing_page.filters
+                    for item in source_page.filters
                 ],
-                "time_filter": existing_page.time_filter.model_dump(
+                "time_filter": source_page.time_filter.model_dump(
                     mode="json", by_alias=True, exclude_none=True
                 ),
             }
@@ -6401,114 +6626,65 @@ def _tile_builder(  # noqa: PLR0912, PLR0915
             "filters": page_filters,
             "time_filter": page_time_filter,
         }
-        proposed_report = {
+        proposed_report: dict[str, Any] = {
             "dashboard_id": dashboard_id.strip(),
             "dashboard_title": dashboard_title.strip(),
             "dashboard_layout": dashboard_layout,
             "page": proposed_page,
             "tile": built_tile,
         }
-        report_candidate_ok = False
-        report_candidate_issues: list[str] = []
-        if built_tile and dashboard_id.strip() and page_id.strip() and page_settings_ready:
-            report_candidate_ok, report_candidate_issues = builder.validate_report_candidate(
-                catalog,
-                dashboard_id=dashboard_id.strip(),
-                dashboard_title=dashboard_title.strip()
-                or builder.title_from_identifier(dashboard_id),
-                dashboard_layout=str(dashboard_layout),
-                page_id=page_id.strip(),
-                page_title=page_title.strip() or builder.title_from_identifier(page_id),
-                filters=page_filters,
-                time_filter=page_time_filter,
-                tile=built_tile,
-                source_columns_by_id=_observed_source_columns(),
-            )
-        if report_candidate_issues:
-            with st.expander("Resolve report validation issues", expanded=True):
-                for issue in report_candidate_issues:
-                    st.error(issue)
+        proposed_report.update(operation=operation, origin=origin, base_revision=revision)
+        if dashboard_id and page_id and built_tile:
+            st.caption(f"Destination · {dashboard_id}/{page_id}/{built_tile.get('id', '')}")
         if is_new_tile:
             draft_status = builder.builder_template_draft_status(
                 st.session_state,
                 f"report:new:{editor_token}",
                 f"builder_tile_template_baseline_{editor_token}",
                 proposed_report,
+                baseline_draft={} if operation == "Duplicate" else None,
             )
         else:
             draft_status = builder.builder_draft_status(
                 f"report:{selected_tile_key}",
                 {
+                    "operation": "Edit",
+                    "origin": origin,
+                    "base_revision": revision,
                     "dashboard_id": seed_dashboard,
-                    "dashboard_title": (
-                        existing_dashboard.title if existing_dashboard is not None else ""
-                    ),
-                    "dashboard_layout": (
-                        existing_dashboard.layout if existing_dashboard is not None else "tabs"
-                    ),
+                    "dashboard_title": source_dashboard.title if source_dashboard else "",
+                    "dashboard_layout": source_dashboard.layout if source_dashboard else "tabs",
                     "page": baseline_page,
                     "tile": seed_tile if selected_seed is not None else None,
                 },
                 proposed_report,
             )
-        report_ready = bool(
-            built_tile
-            and dashboard_id.strip()
-            and page_id.strip()
-            and page_settings_ready
-            and report_candidate_ok
-        )
+        change = None
+        if built_tile and dashboard_id.strip() and page_id.strip() and page_settings_ready:
+            change = _review_report_change(
+                workspace, catalog, proposed_report, show_diff=draft_status.dirty
+            )
         if _render_editor_primary_action(
             save_slot=save_slot,
             draft_slot=draft_slot,
             status=draft_status,
-            valid=report_ready,
-            widget_prefixes=(
-                "builder_tile_",
-                "builder_dashboard_",
-                "builder_page_",
-                "builder_report_",
-            ),
+            valid=change is not None,
+            widget_prefixes=_REPORT_WIDGET_PREFIXES,
             preserve_widget_keys=("builder_tile_editing_mode",),
             help_text=(
                 "Validate and apply this report tile and its page settings to the workspace."
             ),
         ):
             try:
-                with builder.validated_catalog_transaction(
-                    workspace, source_columns_by_id=_observed_source_columns()
-                ):
-                    builder.write_tile_definition(
-                        workspace,
-                        dashboard_id=dashboard_id.strip(),
-                        dashboard_title=dashboard_title.strip()
-                        or builder.title_from_identifier(dashboard_id),
-                        dashboard_layout=dashboard_layout,
-                        page_id=page_id.strip(),
-                        page_title=page_title.strip() or builder.title_from_identifier(page_id),
-                        tile=built_tile,
-                    )
-                    builder.write_page_settings(
-                        workspace,
-                        dashboard_id=dashboard_id.strip(),
-                        dashboard_title=dashboard_title.strip()
-                        or builder.title_from_identifier(dashboard_id),
-                        page_id=page_id.strip(),
-                        page_title=page_title.strip() or builder.title_from_identifier(page_id),
-                        filters=page_filters,
-                        time_filter=page_time_filter,
-                    )
+                if change is None:
+                    return
+                builder.apply_report_change(workspace, change)
                 _complete_builder_apply(
                     status=draft_status,
                     scope="report",
                     label=title.strip() or humanize_identifier(str(built_tile.get("id", ""))),
                     message="Report tile and page settings applied.",
-                    widget_prefixes=(
-                        "builder_tile_",
-                        "builder_dashboard_",
-                        "builder_page_",
-                        "builder_report_",
-                    ),
+                    widget_prefixes=_REPORT_WIDGET_PREFIXES,
                     preserve_widget_keys=("builder_tile_editing_mode",),
                     state_updates={
                         "builder_tile_selection_override": (
@@ -6735,6 +6911,12 @@ def _preserve_untouched_tile_definition(
         return built_tile
     baseline_payload = baseline.model_dump(mode="json", by_alias=True, exclude_none=True)
     candidate_payload = candidate.model_dump(mode="json", by_alias=True, exclude_none=True)
+    if (
+        "metric_output" not in seed_tile
+        and candidate_payload.get("metric_output") == baseline.metric
+    ):
+        # Scalar charts use the metric itself when the optional output is omitted.
+        candidate_payload.pop("metric_output")
     status = builder.builder_draft_status(
         f"tile-editor:{baseline.id}",
         baseline_payload,
@@ -8297,14 +8479,14 @@ def _dashboard_choice_label(value: str, dashboards_by_id: dict[str, model.Dashbo
     if value == NEW_DASHBOARD_KEY:
         return "New dashboard"
     dashboard = dashboards_by_id[value]
-    return dashboard.title or dashboard.id
+    return f"{dashboard.title} ({dashboard.id})" if dashboard.title else dashboard.id
 
 
 def _page_choice_label(value: str, pages_by_id: dict[str, model.DashboardPage]) -> str:
     if value == NEW_PAGE_KEY:
         return "New page"
     page = pages_by_id[value]
-    return page.title or page.id
+    return f"{page.title} ({page.id})" if page.title else page.id
 
 
 def _metric_choice_label(catalog: model.Catalog, metric_name: str) -> str:

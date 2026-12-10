@@ -24,6 +24,7 @@ import yaml
 
 from valuestream.ai.catalog_review import OpenSourceError, metric_context, sample_rate, scope_error
 from valuestream.ai.catalog_templates import (
+    METRIC_DESCRIPTION_GUIDE,
     OutcomeRules,
     TemplateBindings,
     TemplateName,
@@ -51,6 +52,7 @@ from valuestream.config.canonical import (
     processor_computation_hash,
 )
 from valuestream.config.loader import _UniqueKeyLoader, load
+from valuestream.config.validate import tile_locations
 from valuestream.config.writing import (
     CATALOG_FILENAMES,
     workspace_configuration_transaction,
@@ -59,6 +61,7 @@ from valuestream.config.writing import (
 from valuestream.processors.binary_outcome import ChunkContext
 from valuestream.processors.registry import create_processor
 from valuestream.readers.io import read as read_source
+from valuestream.recipes.kpi import unique_artifact_id
 from valuestream.transforms.pipeline import apply_transforms
 from valuestream.utils.names import capitalize_fields
 
@@ -351,11 +354,10 @@ class CatalogAuthoring:
                 source_id, sample_path=sample_path, approved_fields=approved_fields, limit=limit
             )
             instructions = (
-                "The baseline counts rows only. Build the requested metrics and tiles. "
-                "Use catalog_draft_apply_template for daily_rows or interaction_metrics. For custom edits "
-                "call catalog_authoring_help for the exact JSON shape or a KPI recipe, then "
-                "use catalog_draft_update or catalog_draft_apply_operations. Use the returned "
-                "revision as expected_revision. Include a business description for each metric. "
+                "The baseline counts rows only. Use catalog_draft_apply_template for daily_rows or "
+                "interaction_metrics. For custom metrics and tiles consult catalog_authoring_help, "
+                "then use catalog_draft_update or catalog_draft_apply_operations with the current "
+                f"revision. For each new metric's description: {METRIC_DESCRIPTION_GUIDE} "
                 "Validate, preview the requested objects, then await approval to apply."
             )
             prompt = f"{instructions}\nBusiness requirements: {user_goals}"
@@ -575,6 +577,18 @@ class CatalogAuthoring:
                 timestamp_format=timestamp_format,
                 approved_fields=draft.columns,
             )
+            locations = tile_locations(model.Dashboards.model_validate(draft.payload["dashboards"]))
+            for op in operations:
+                if op["op"] == "set_tile":
+                    tile_id = op["tile"]["id"]
+                    target = (op["dashboard"], op["page"], tile_id)
+                    if target not in locations.get(tile_id, set()):
+                        occupied_elsewhere = {
+                            name
+                            for name, paths in locations.items()
+                            if any(path[:2] != target[:2] for path in paths)
+                        }
+                        op["tile"]["id"] = unique_artifact_id(tile_id, occupied_elsewhere)
             # Work on a copy until the entire template passes the normal sample validation.
             candidate, _ = apply_draft_operations(draft.payload, operations)
             source = next(
@@ -761,7 +775,9 @@ class CatalogAuthoring:
         sample: dict[str, Any] | None = None,
     ) -> tuple[bool, list[str]]:
         ok, issues = validate_draft_catalog(
-            draft.payload, source_columns_by_id={draft.source_id: draft.columns}
+            draft.payload,
+            source_columns_by_id={draft.source_id: draft.columns},
+            baseline_dashboards=model.Dashboards.model_validate(draft.base["dashboards"]),
         )
         if not ok:
             return ok, issues
@@ -940,6 +956,7 @@ def _sample_baseline(
     dashboard_id = f"{source_id}_overview"
     if any(item["id"] == dashboard_id for item in payload["dashboards"]["dashboards"]):
         raise ValueError("Generated dashboard id already exists; choose another source_id")
+    existing_ids = tile_locations(model.Dashboards.model_validate(base["dashboards"]))
     payload["dashboards"]["dashboards"].append(
         {
             "id": dashboard_id,
@@ -950,7 +967,7 @@ def _sample_baseline(
                     "title": "Overview",
                     "tiles": [
                         {
-                            "id": "rows",
+                            "id": unique_artifact_id("rows", set(existing_ids)),
                             "title": "Rows",
                             "metric": metric_name,
                             "chart": "kpi_card",
