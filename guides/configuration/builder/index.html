@@ -1029,10 +1029,21 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#guided-workflow" class="md-nav__link">
+  <a href="#first-report" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Guided workflow
+        First report
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#full-editor" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Full editor
       
     </span>
   </a>
@@ -2557,6 +2568,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../../design/configuration-builder-audit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration Builder audit plan
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../../meta/documentation-guide/" class="md-nav__link">
         
   
@@ -2612,10 +2651,21 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#guided-workflow" class="md-nav__link">
+  <a href="#first-report" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Guided workflow
+        First report
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#full-editor" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Full editor
       
     </span>
   </a>
@@ -2771,12 +2821,57 @@
 catalog. For a first hands-on walkthrough, see the
 <a href="../../../tutorials/builder/">Builder tutorial</a>; this page is the operating
 checklist.</p>
-<h2 id="guided-workflow">Guided workflow<a class="headerlink" href="#guided-workflow" title="Permanent link">&para;</a></h2>
+<h2 id="first-report">First report<a class="headerlink" href="#first-report" title="Permanent link">&para;</a></h2>
+<p>When the workspace has no report tiles, choose <strong>Create first report</strong> on
+<strong>Home</strong> or <strong>Workspace Health</strong>. The <a href="../../../tutorials/builder/#create-a-first-report-in-four-steps">four-step tutorial</a>
+includes a small CSV with a known answer.</p>
+<ol>
+<li><strong>Connect data</strong>. Choose a saved source or a file pattern relative to the
+   workspace <code>data/</code> folder. <strong>Load sample</strong> checks a bounded sample. Confirm
+   the suggested time field and date format for daily results or select
+   <strong>No time column</strong> for a summary. Saved sources retain their settings.</li>
+<li><strong>Choose a question</strong>. Select a compatible saved metric or create a rate,
+   positive outcome count, event count or numeric total. Check the outcome
+   column and both value lists. They must be nonempty and disjoint. Only
+   classified events enter the denominator. Breakdowns are optional. Leave the
+   selection empty for an overall result. A new calculation gets a dedicated
+   processor, leaving shared rules intact.</li>
+<li><strong>Review the report</strong>. Check the name, <strong>Overview</strong> page, card title and
+   calculation. Expand <strong>Technical details</strong> for the proposed definitions.
+   <strong>Back</strong> keeps your choices. <strong>Save report</strong> checks the catalog revision
+   and validates all writes together. A failed save restores every file.</li>
+<li><strong>Run and open</strong>. Select <strong>Run data</strong> to process the source. The run uses
+   the normal Data Load engine and skips previously processed inputs when
+   the computation still matches. <strong>Open report</strong> takes you to the saved page
+   when matching aggregates are available. Reusing an up-to-date metric can
+   take you straight to the report.</li>
+</ol>
+<p>Choose <strong>Full editor</strong> for custom readers, transformations, chart types or
+page settings. Return to an unfinished setup from <strong>Workspace Health</strong>.
+<strong>Discard setup</strong> clears only that draft. After <strong>Restore checkpoint</strong>, load
+a fresh sample and review again. A changed sample returns you to the first
+step. A changed catalog requires restarting the draft.</p>
+<h2 id="full-editor">Full editor<a class="headerlink" href="#full-editor" title="Permanent link">&para;</a></h2>
 <p>The Builder presents one current task at a time. Its compact header shows
 <strong>Step <em>x</em> of 9</strong>, the phase, and the task. Use <strong>Back</strong> and <strong>Continue</strong> for the
-guided order, or <strong>Jump to step</strong> when you already know where to work.</p>
-<ol>
-<li>Start in <strong>Workspace Health</strong> and resolve catalog validation errors.</li>
+guided order, or <strong>Jump to step</strong> when you already know where to work.
+Navigation never applies changes. <strong>Back</strong> and <strong>Continue</strong> keep their places
+when a draft becomes ready. <strong>Apply to workspace</strong> has a separate place in
+the header. The last step has no <strong>Continue</strong> button.</p>
+<p>On <strong>Workspace Health</strong>, choose the shortest route for your task.</p>
+<ul>
+<li>Use <strong>Create first report</strong> for the four-step workflow. In an individual
+  editor, follow the suggested action to add a missing source, processor or
+  metric, then return to the original task.</li>
+<li><strong>Find in catalog</strong> searches by name or ID across sources, processors,
+  metrics, and report tiles. Selecting a result opens that object for editing.</li>
+<li>
+<p><strong>Unapplied changes</strong> links to individual drafts. Choose a change to review
+  it, then use <strong>Restore draft</strong> if prompted.</p>
+</li>
+<li>
+<p>Start in <strong>Workspace Health</strong> and resolve catalog validation errors.</p>
+</li>
 <li>Review or edit <strong>Sources</strong>, <strong>Dimensions</strong>, and <strong>Processors</strong>. Dimensions
    comes before Processors because it defines the workspace's common business
    dimensions that new processors start from.</li>
@@ -2788,17 +2883,17 @@ guided order, or <strong>Jump to step</strong> when you already know where to wo
 <li>Review the aggregate context available to Chat With Data in <strong>Chat Review</strong>.</li>
 <li>Update shared defaults and report appearance in <strong>Settings</strong>.</li>
 <li>Finish in <strong>Export current workspace</strong>, choose the next useful outcome, and
-   download catalog files when needed. The terminal header shows
-   <strong>Workspace current</strong> as a completion status, not as a disabled action.</li>
-</ol>
-<p>Workspace Health does not edit YAML, so its primary action is <strong>Continue</strong>.
-The <strong>Validation Sample</strong> panel is available beside Catalog Health in both
+   download catalog files when needed. The header shows how many drafts are
+   excluded. <strong>Workspace current</strong> appears only for a valid catalog with no
+   pending drafts.</li>
+</ul>
+<p>The <strong>Validation Sample</strong> panel is available beside Catalog Health in both
 Workspace Health and Export whenever sources exist. Load or reload a bounded
 source sample there to validate transforms against observed physical fields;
 those field names remain active while you move between Builder steps. On an
-editable step, the top-right action becomes <strong>Apply to workspace</strong> only when the
-current draft is valid and differs from the persisted catalog. There is exactly
-one active Apply action for the object being edited.</p>
+editable step, <strong>Apply to workspace</strong> is available only when the draft is valid
+and differs from the persisted catalog. For recipes, select <strong>Review changes</strong>
+first. Correct missing or invalid inputs using the guidance shown in the editor.</p>
 <p>Builder mirrors the current step to the URL as a stable <code>builder_step</code> value.
 Reloading a clean session therefore returns to the same step even when there is
 no draft checkpoint. Unknown or obsolete values fall back to <strong>Workspace
@@ -2813,6 +2908,22 @@ continue it, or choose <strong>Discard draft</strong> to restore the persisted d
 result. If either the write or validation fails, every affected catalog file is
 restored to its exact prior contents. Applying configuration never ingests
 source data and never materializes aggregates.</p>
+<p>Builder checks the original source, processor, metric, workspace settings or
+chat guidance again under the write lock. This also covers changes from
+another tab, even if it edited a different field of the same object. Settings
+include the report theme. New IDs and processor rename targets must still
+be available when the write starts.</p>
+<p>If the saved object changed, open the comparison in the draft panel, for
+example <strong>Compare saved metric and draft</strong>. Copy the edits you want to keep,
+choose <strong>Discard draft</strong>, then review the current version and reapply your
+edits. If the change arrived during Apply, reload the catalog first. Chat
+Review exposes the local prompt for copying during a conflict. Copy it
+before closing the session because chat drafts never enter recovery files.</p>
+<p>For a recipe, return to <strong>Metrics</strong> or choose <strong>Review Metrics · KPI recipe</strong>
+in Workspace Health or Export. Builder restores the inputs, including a
+custom metric ID and placement choices. Select <strong>Review changes</strong> again to
+inspect the regenerated definitions. <strong>Discard recipe draft</strong> clears those
+inputs without changing applied metrics.</p>
 <p>Create drafts use the same recovery contract as maintenance drafts. For
 example, a recovered <strong>Create Metric</strong> draft is offered before the source and
 metric-kind selectors can replace its identity. When Apply is unavailable, the
@@ -2820,16 +2931,25 @@ editor states the exact missing or invalid input while <strong>Continue</strong>
 available; the draft stays preserved until it is fixed, applied, or discarded.</p>
 <p>After a successful Apply, the Builder recommends one explicit next action:</p>
 <ul>
-<li><strong>Run data</strong> for source, processor, dimension, workspace-setting, or recipe
-  changes that require aggregate materialization.</li>
-<li><strong>Open report</strong> for metric, report, tile, or chat-guidance changes that can use
-  the current aggregates.</li>
+<li><strong>Create processor</strong> for a new source when there are no processors yet.</li>
+<li><strong>Run data</strong> when the change requires new aggregates or matching data is
+  unavailable. If coverage cannot be verified, check Data Load first.</li>
+<li><strong>Open report</strong> opens a page that uses the changed metric or tile and has
+  matching aggregate coverage. You can then change pages in the sidebar.</li>
+<li><strong>Create report tile</strong> starts a tile with the applied metric selected when
+  it has data but no report uses it yet.</li>
 </ul>
 <p>These handoffs preserve the Builder origin so the next page can report the
 authoring outcome. An unresolved Run data requirement remains the recommended
 outcome even if you apply a later report-only change. Starting a data run
-remains a separate user action.</p>
-<p>When a source Apply changes its aggregate computation contract, the same
+remains a separate user action. If Data Load opened in another tab, return
+to the original Builder tab and choose <strong>Export current workspace</strong>. Builder
+checks the latest run for each affected source against the current computation
+hash. A successful matching run clears that source from the reminder. Incomplete
+or failed runs stay pending. Once the runs match, Builder checks the selected
+report's aggregate coverage before offering <strong>Open report</strong>. If the run
+history is unavailable, check Data Load before starting another run.</p>
+<p>When a source with a processor changes its computation contract, the same
 post-Apply screen immediately shows <strong>Data refresh required</strong>, names the
 affected source, and offers <strong>Run data</strong>. You do not have to continue to Export
 to discover that requirement, and the Apply action still never starts the run.</p>
@@ -2838,6 +2958,11 @@ to discover that requirement, and the Apply action still never starts the run.</
 placeholder configuration row. Add the first row deliberately. Exact YAML and
 generated expression trees remain available in collapsed <strong>Technical details</strong>
 sections, while the main editor leads with human labels and business meaning.</p>
+<p>Returning to <strong>Settings</strong>, <strong>Chat Review</strong>, or <strong>Metrics</strong> reloads the theme,
+agent prompt, or formula from the corresponding definition. Navigation alone
+does not clear these values. If you leave an unfinished <strong>Expression YAML</strong>
+edit, use <strong>Restore draft</strong> in the same session and correct the syntax before
+applying. Unparseable expression text stays out of recovery files.</p>
 <p>Section guidance explains the common path without surrounding every label with
 helper copy. Ambiguous, high-risk, or syntax-sensitive controls keep targeted
 tooltips and concrete examples, such as <code>ih_ai_engagement</code> for a processor ID
@@ -2886,10 +3011,14 @@ pattern. Change the reader, root, pattern, grouping, schema, defaults, filters,
 or calculated fields in the same editor used for existing sources.</p>
 <p>After the file settings are correct, optionally choose <strong>Load sample</strong>. Builder
 reads one bounded matching sample, keeps only its field names and types in the
-editor session, and populates Natural Key, Drop Columns, defaults, filters, and
+editor session, and populates Timestamp Column, Natural Key, Drop Columns, defaults, filters, and
 calculated-field selectors. The preview does not ingest data or write catalog
 configuration. Changing reader, root, pattern, or grouping marks the preview
-stale and asks you to reload it. Rename / Capitalize updates the displayed field
+stale and asks you to reload it. A failed reload clears the observed fields.
+Builder also stops using them for validation if the workspace or source changes
+or a sampled file disappears, changes size, or has a new modification time.
+Choose <strong>Load sample</strong> again after fixing the source.
+Rename / Capitalize updates the displayed field
 names without another file read.</p>
 <p>Enter a unique, reference-safe Source ID. The Builder rejects a duplicate ID
 instead of silently replacing an existing source. Review the generated YAML,
@@ -2900,6 +3029,9 @@ Apply inspects the current draft ID and reader settings, then evolves the
 observed physical columns through transforms in order. Calculated fields may
 therefore reference effective names such as <code>Channel</code> in the same create
 operation that enables <code>rename_capitalize</code> for a physical <code>pyChannel</code> column.</p>
+<p><strong>Timestamp Column</strong> accepts an observed field or a typed name. The suggestion
+leaves the schema unchanged until you choose a value. Select a timestamp for
+time-based analysis. A summary can omit it.</p>
 <p>When the Timestamp Column is <code>OutcomeDate</code> or <code>OutcomeTime</code>, create mode adds
 the standard Pega preprocessing transforms to the generated source: it parses
 the outcome timestamp (and <code>DecisionTime</code> when present), derives calendar
@@ -2936,17 +3068,20 @@ non-secret draft/widget data. Chat guidance and any draft containing prompt,
 provider, API credential, token, password, sample/upload, bytes, DataFrame, or
 raw-provider state that cannot be removed without making the draft incomplete
 are not checkpointed.</p>
-<p>On the next browser session or Streamlit start, choose <strong>Restore checkpoint</strong>
-or <strong>Discard checkpoint</strong>. Restore imports the safe registry only; each object
-still has to match its current baseline and pass the normal validation gate
+<p>When several tabs have saved drafts, select a <strong>Recovery copy</strong> by step, UTC
+timestamp, and revision. Choose <strong>Restore checkpoint</strong> and open the relevant
+editor to <strong>Restore draft</strong>, or choose <strong>Discard checkpoint</strong> for that copy.
+Starting a new draft without selecting a copy leaves the existing copies
+available for a future session. Restore skips button actions, including those
+in older checkpoints. Each object must match its current baseline and pass validation
 before <strong>Apply to workspace</strong> becomes available. If the catalog hash changed,
 Builder shows <strong>Reconciliation required</strong> and never silently applies the older
 draft.</p>
-<p>Checkpoints expire after seven days. Expired or malformed files are removed on
-the next Builder visit. Applying or discarding the last recoverable draft also
-deletes the file. <strong>Discard checkpoint</strong> deletes it immediately; operators may
-also delete <code>meta/config_builder_checkpoint.json</code> while Builder is not running.
-Deleting a checkpoint never changes the applied YAML catalog.</p>
+<p>The newest copy uses <code>meta/config_builder_checkpoint.json</code>. Other tabs' copies
+use <code>meta/config_builder_checkpoint.&lt;sha256&gt;.json</code>. Applying or discarding the
+last recoverable draft in a tab removes only its own revision. Copies expire
+after seven days. Builder removes expired or malformed files on the next visit.
+Deleting a copy never changes the applied YAML catalog.</p>
 <h2 id="dimensions">Dimensions<a class="headerlink" href="#dimensions" title="Permanent link">&para;</a></h2>
 <p>The Dimensions step is processor-independent. It edits one workspace-level
 list of common business dimensions, persisted as <code>defaults.dimensions</code> in
@@ -3019,10 +3154,16 @@ the old processor ID, retargets metrics whose <code>source</code> referenced tha
 moves the matching Chat With Data description in <code>ai.yaml</code> before validating
 the resulting workspace.</p>
 <h2 id="metrics">Metrics<a class="headerlink" href="#metrics" title="Permanent link">&para;</a></h2>
+<p>When two metric choices share the same processor, label, and kind, the
+selector includes the metric ID in each matching label. Type that ID to
+select the right metric. The same labels appear in report filters and the
+tile editor. <strong>Find in catalog</strong> can search any metric by ID.</p>
 <p>Choose <strong>Create Metric</strong>, then <strong>From Recipe Library</strong> for a reviewed business
 definition or <strong>From Scratch</strong> for the direct editor. The recipe path asks you
 to bind a compatible processor, business fields, algorithms, or ordered funnel
-stages. Choose <strong>Review changes</strong> to inspect the exact processor, metric, and
+stages. With no existing pages, turn on <strong>Add the recommended tile to a report</strong>
+and enter a report name to create the first page. Leave it off for a metric
+only. Choose <strong>Review changes</strong> to inspect the exact processor, metric, and
 optional report patches. The one top action then applies the reviewed recipe.</p>
 <p>If a recipe adds aggregate state, the Apply outcome names the affected source
 and offers <strong>Run data</strong>. The transaction does not start that run. After a
@@ -3034,6 +3175,14 @@ ID. This is the human-readable <code>display.label</code> used by report axes an
 selectors; leave it blank to fall back to a label derived from the Metric ID.
 Unit, number format, and favorable direction remain under <strong>Report
 presentation</strong>.</p>
+<p>Changing the label, description, or report presentation preserves the KPI
+recipe binding. Editing the calculation turns it into a custom metric.</p>
+<p>If Workspace Health reports an unknown processor, open <strong>Metrics → Edit
+Existing Metric</strong> and choose the entry marked <strong>Repair</strong>. Select a replacement
+for every affected metric. Check the validation messages for missing states
+or incompatible report outputs. <strong>Apply to workspace</strong> saves the replacements
+together once the catalog passes validation. The metric IDs, calculations,
+and report bindings stay in place.</p>
 <p>Use the following pattern for a new metric's <strong>Description</strong>. Fill in the parts
 that distinguish it from the other metrics in the catalog.</p>
 <blockquote>
@@ -3061,6 +3210,12 @@ metric is the stable catalog name that tells the query layer to decode that
 state and lets reports bind to it. Use <strong>Create Metric</strong> only for additional
 named percentiles or other derived interpretations of the same digest.</p>
 <h2 id="reports-and-tiles">Reports and tiles<a class="headerlink" href="#reports-and-tiles" title="Permanent link">&para;</a></h2>
+<p>With no tiles, <strong>Reports / Tiles</strong> hides library filters. It can start with
+the newly installed or only metric, its recommended chart, an editable report
+name, <strong>Overview</strong> and a card title from the metric label. Choose a chart in
+the library or edit the proposal to start a draft. Once tiles exist, use
+<strong>Filter by metric</strong> to narrow the library and <strong>Metric</strong> to set the tile's
+calculation.</p>
 <p>Open <strong>Reports / Tiles</strong> and select a tile in the report library. Dashboard
 and page pickers show the title and ID. Dashboard titles that repeat across
 the workspace and page titles that repeat within a dashboard produce warnings.</p>
@@ -3183,6 +3338,9 @@ kinds without matching tiles, since searching targets existing reports.</p>
   metric, you must separately choose to cascade those exact tiles before the
   final confirmation becomes available.</li>
 </ul>
+<p>Builder checks the reviewed catalog version under the write lock before
+deleting a source, processor, or metric. If the catalog changed, reopen the
+dialog and review the new dependency list before confirming again.</p>
 <p>Each confirmed deletion updates the affected catalog files and related
 <code>ai.yaml</code> descriptions in one rollback boundary, then validates the resulting
 workspace. Source, processor, metric, and tile cascades retain dashboard and
@@ -3193,11 +3351,11 @@ the last page also removes its dashboard. Aggregate Parquet files and run
 history are not deleted by catalog CRUD; use the separate <code>valuestream vacuum</code>
 lifecycle when persisted files are eligible for removal.</p>
 <h2 id="exporting">Exporting<a class="headerlink" href="#exporting" title="Permanent link">&para;</a></h2>
-<p><strong>Export current workspace</strong> begins with the outcome handoff. Download buttons
-for sources, processors, metrics, and dashboards come before collapsed YAML
-previews so exporting does not require reading or copying embedded YAML. The
-downloads contain the already-applied workspace; unapplied session drafts are
-not included.</p>
+<p><strong>Export current workspace</strong> offers a next action after an Apply. Downloads
+always contain the applied YAML files. If a draft should be included, use its
+<strong>Review</strong> button beside the downloads, apply the change in its editor, then
+return to Export. You can also download the applied version and keep editing
+later. Validation and collapsed YAML previews follow the download buttons.</p>
 <h2 id="related-docs">Related docs<a class="headerlink" href="#related-docs" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../../../tutorials/builder/">Builder tutorial</a> — complete guided walkthrough.</li>

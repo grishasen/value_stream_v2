@@ -1,0 +1,3149 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Aggregate-first business intelligence platform">
+      
+      
+      
+      
+        <link rel="prev" href="../replacement-design/">
+      
+      
+        <link rel="next" href="../../meta/documentation-guide/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Configuration Builder audit plan - Value Stream</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#configuration-builder-audit-plan" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Value Stream" class="md-header__button md-logo" aria-label="Value Stream" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Value Stream
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Configuration Builder audit plan
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../tutorials/getting-started/" class="md-tabs__link">
+          
+  
+  
+  Tutorials
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../guides/users/running-reports/" class="md-tabs__link">
+          
+  
+  
+  Guides
+
+        </a>
+      </li>
+    
+  
+
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../concepts/product-overview/" class="md-tabs__link">
+          
+  
+  
+  Concepts
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../reference/cli/" class="md-tabs__link">
+          
+  
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../articles/from-streams-to-decisions-part-1/" class="md-tabs__link">
+          
+  
+  
+  Articles
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../replacement-design/" class="md-tabs__link">
+          
+  
+  
+  Design docs
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Value Stream" class="md-nav__button md-logo" aria-label="Value Stream" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    Value Stream
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tutorials
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Tutorials
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tutorials/getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting started
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tutorials/ui-tour/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    UI tour
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tutorials/distribution-analytics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Distribution analytics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tutorials/lifecycle-and-funnel-analytics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Funnel & lifecycle analytics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tutorials/pega-export/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pega export
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tutorials/builder/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration Builder
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_1" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_1" id="__nav_3_1_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    For users
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    For users
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/users/running-reports/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Running reports
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/users/chat-with-data/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Chat with data
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/users/querying-and-export/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Querying & export
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/users/mcp-clients/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Codex & Claude Desktop (RU)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_2" id="__nav_3_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Configuration
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/configuration/workspaces-and-catalog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Workspaces & catalog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/configuration/builder/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration Builder
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/configuration/ai-config-studio/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    AI Configuration Studio
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_3" id="__nav_3_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Operations
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Operations
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/operations/runbook/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runbook
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/operations/performance-benchmarking/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Performance benchmarking
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/operations/deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Deployment
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/operations/authoring-rollout/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration authoring rollout
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/operations/security/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Security
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/operations/troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Troubleshooting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Concepts
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Concepts
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/product-overview/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Product overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/business-functionality/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Business functionality
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/architecture-overview/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture (deep)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/domain-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Domain model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_6" id="__nav_4_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decisions (ADRs)
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Decisions (ADRs)
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/adr/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Index
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/adr/0001-aggregate-first-storage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0001 Aggregate-first storage
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/adr/0002-yaml-catalog-as-source-of-behavior/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0002 YAML catalog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/adr/0003-closed-expression-ast/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0003 Closed expression AST
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/adr/0004-chunk-ledger-idempotency/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0004 Chunk-ledger idempotency
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/adr/0005-unified-metric-owned-heatmaps/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0005 Unified metric-owned heatmaps
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/adr/0006-strict-catalog-v2/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0006 Strict catalog v2
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/adr/0007-bounded-lookback-processors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0007 Bounded lookback processors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/adr/0008-bounded-rolling-duckdb-state/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0008 Bounded rolling DuckDB state
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/adr/0009-single-workspace-http-mcp/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0009 Single-workspace HTTP MCP
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/adr/0010-sample-backed-mcp-authoring/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0010 Sample-backed MCP authoring
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CLI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/expression-dsl/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Expression DSL
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/processors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Processors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/algorithms/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Algorithms
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/readers-and-formats/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Readers & formats
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/chart-catalog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Chart catalog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/kpi-recipes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    KPI recipes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/catalog-schemas/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Catalog schemas
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/api-and-mcp/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API & MCP
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/faq/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FAQ
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Articles
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Articles
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../articles/from-streams-to-decisions-part-1/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From streams to decisions — Part 1
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../articles/from-streams-to-decisions-part-2/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From streams to decisions — Part 2
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Design docs
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Design docs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../replacement-design/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Replacement design
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration Builder audit plan
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration Builder audit plan
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-establish-a-reproducible-baseline" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Establish a reproducible baseline
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-run-two-end-to-end-tasks-first" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Run two end-to-end tasks first
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-exercise-failure-and-recovery-across-all-nine-steps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Exercise failure and recovery across all nine steps
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-review-the-code-behind-each-transition" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Review the code behind each transition
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-test-whether-simplification-helps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Test whether simplification helps
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-triage-and-verify" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Triage and verify
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="6. Triage and verify">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#regression-coverage-for-the-first-audit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Regression coverage for the first audit
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#follow-up-audit-regression-coverage" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Follow-up audit regression coverage
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../meta/documentation-guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Documentation guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#1-establish-a-reproducible-baseline" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1. Establish a reproducible baseline
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#2-run-two-end-to-end-tasks-first" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        2. Run two end-to-end tasks first
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#3-exercise-failure-and-recovery-across-all-nine-steps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3. Exercise failure and recovery across all nine steps
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#4-review-the-code-behind-each-transition" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. Review the code behind each transition
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#5-test-whether-simplification-helps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5. Test whether simplification helps
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#6-triage-and-verify" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6. Triage and verify
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="6. Triage and verify">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#regression-coverage-for-the-first-audit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Regression coverage for the first audit
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#follow-up-audit-regression-coverage" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Follow-up audit regression coverage
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<h1 id="configuration-builder-audit-plan">Configuration Builder audit plan<a class="headerlink" href="#configuration-builder-audit-plan" title="Permanent link">&para;</a></h1>
+<p>Use this plan to find incorrect catalog changes, lost work and places where
+analysts need implementation knowledge to complete a task. It describes planned
+checks. Record observed defects and proposed changes separately.</p>
+<p>Start with <a href="../../guides/configuration/builder/">Configuration Builder</a>. Include
+Build entry, Data Load and Reports at the points where users cross page
+boundaries. Repeat shared editor and recipe checks in
+<a href="../../guides/configuration/ai-config-studio/">AI Configuration Studio</a> with
+model calls off. Builder applies to the workspace. Studio edits a draft before
+its separate workspace review. Keep those boundaries visible in every test.</p>
+<h2 id="1-establish-a-reproducible-baseline">1. Establish a reproducible baseline<a class="headerlink" href="#1-establish-a-reproducible-baseline" title="Permanent link">&para;</a></h2>
+<p>Record the commit, dependency versions, navigation flag, browser, viewport and
+fixture version. Run the initial selection below and record failures, skips
+and durations before changing code. Extend the selection for each affected
+reader, processor, expression, chart and query path.</p>
+<div class="highlight"><pre><span></span><code>uv<span class="w"> </span>run<span class="w"> </span>pytest<span class="w"> </span>-q<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>tests/unit/test_phase5_builder.py<span class="w"> </span>tests/unit/test_builder_checkpoint.py<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>tests/unit/test_builder_regressions.py<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>tests/unit/test_config_canonical.py<span class="w"> </span>tests/unit/test_ui_navigation.py<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>tests/unit/test_authoring_instrumentation.py<span class="w"> </span>tests/unit/test_kpi_recipes.py<span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>tests/unit/test_business_kpi_recipes.py<span class="w"> </span>tests/integration/test_ai_studio_release_journey.py
+</code></pre></div>
+<p>Use a fresh temporary workspace per scenario. Prepare a valid empty catalog,
+a copy of the demo catalog with synthetic data, a catalog with broken references
+and a large catalog with similar labels and legacy tile ID collisions. Never
+reuse another session's checkpoints or credentials. Capture the initial four
+catalog files and optional <code>ai.yaml</code>, including which files are absent.</p>
+<p>Track each case by task, fixture, editor mode and transition. Record the
+expected result, existing test name, observed result and evidence. Mark cases
+passed, failed, blocked or untested. Cover every supported kind at least once
+using the runtime registries. Pair less common options and explicitly combine
+high-risk conditions such as restore, changed catalog and destructive action.</p>
+<h2 id="2-run-two-end-to-end-tasks-first">2. Run two end-to-end tasks first<a class="headerlink" href="#2-run-two-end-to-end-tasks-first" title="Permanent link">&para;</a></h2>
+<ol>
+<li><strong>Change one metric safely.</strong> Set up two metrics on one processor, a formula
+   depending on one metric and a tile for each. Change only the first metric's
+   label. Leave the step, return, apply, reload and export. Compare the parsed
+   catalog with an independently prepared expected change. Only the label
+   should change. IDs, bindings, values and processor computation hash must
+   remain stable. Repeat with a calculation change requiring new state. Check
+   the impact shown before Apply and preserve the other metric's meaning.</li>
+<li><strong>Build the first report.</strong> From an empty catalog, configure a file source,
+   day and channel grouping, a processor, a rate and a KPI card. Add a trend
+   chart separately in the full editor. Use a
+   synthetic day with two clicks, three explicit negatives and one unclassified
+   event. Specify clicks divided by classified events. Expect 2/5 (40%).
+   Split the events across two channels with different denominators to catch
+   averaging rates. Compare recipe and manual definitions where supported.
+   Apply must leave ingestion idle. Start it explicitly, check the result
+   through the query layer and report, then rerun the same input. Counts must
+   stay stable and provenance must match the applied computation.</li>
+</ol>
+<p>For both tasks, inspect the proposed change, saved YAML, fresh session and
+rendered result. A successful validation alone cannot establish metric meaning.</p>
+<h2 id="3-exercise-failure-and-recovery-across-all-nine-steps">3. Exercise failure and recovery across all nine steps<a class="headerlink" href="#3-exercise-failure-and-recovery-across-all-nine-steps" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Trigger</th>
+<th>Evidence of correct behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Workspace Health</td>
+<td>Missing column, out-of-order transform, corrected sample</td>
+<td>Identify the failing field and step. Reload clears only resolved errors. Sample validation remains reachable when blocked.</td>
+</tr>
+<tr>
+<td>Sources</td>
+<td>Duplicate ID, no matches, CSV/Parquet switch, changed pattern, rename <code>pyChannel</code> to <code>Channel</code> and back</td>
+<td>No implicit overwrite or read on opening Create. Stale samples are identified. Downstream selectors reflect the effective schema.</td>
+</tr>
+<tr>
+<td>Dimensions</td>
+<td>Two sources with partially overlapping fields, extend existing processors</td>
+<td>Show exactly which groupings will change. Preserve unrelated groups and skip unavailable fields.</td>
+</tr>
+<tr>
+<td>Processors</td>
+<td>Change kind, grain, state or filter, then cancel and retry</td>
+<td>No stale incompatible state. Show affected consumers and any automatically created metrics.</td>
+</tr>
+<tr>
+<td>Metrics</td>
+<td>Switch processor or kind, invalid ID, duplicate label, missing recipe state, zero denominator</td>
+<td>Keep the intended target clear. Explain blocked Apply and distinguish zero from undefined. Check numerator, denominator and unit.</td>
+</tr>
+<tr>
+<td>Reports / Tiles</td>
+<td>Visual to Raw YAML and back, duplicate, move to occupied path, change page settings</td>
+<td>Review and write the same path and metric output. Preserve unedited custom options, sibling tiles, layout and theme.</td>
+</tr>
+<tr>
+<td>Chat Review</td>
+<td>Edit only guidance, leave and restore</td>
+<td>Only intended guidance changes on Apply. No prompt, secret or sample content in recovery files or telemetry.</td>
+</tr>
+<tr>
+<td>Settings</td>
+<td>Change theme versus a computational default, then apply a report edit</td>
+<td>Explain the refresh decision. A pending source refresh survives a later presentation edit.</td>
+</tr>
+<tr>
+<td>Export</td>
+<td>Mix applied and unapplied edits, open downloaded catalog in a clean workspace</td>
+<td>Export contains applied definitions only. The user can distinguish download, Apply and Run data.</td>
+</tr>
+</tbody>
+</table>
+<p>Repeat across editors with clean, changed, invalid, discarded and applied
+objects. Exercise Back, Continue, Jump, browser reload, double click, object
+switch and workspace switch. Test a valid, expired, malformed and stale
+checkpoint. Confirm that restore cannot authorize an older revision.</p>
+<h2 id="4-review-the-code-behind-each-transition">4. Review the code behind each transition<a class="headerlink" href="#4-review-the-code-behind-each-transition" title="Permanent link">&para;</a></h2>
+<p>Trace from the widget callback through validation and persistence to the next
+render. Start with the two tasks above, then inventory every writer, including
+deletion and recipe installation. Record the owner of each rule and every
+caller that bypasses it.</p>
+<table>
+<thead>
+<tr>
+<th>Files under <code>src/valuestream/</code></th>
+<th>Review questions</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ui/views/config_builder.py</code>, <code>ui/builder.py</code>, <code>ui/builder_checkpoint.py</code></td>
+<td>Do widget keys, draft identity, base revision, cleanup and restore agree after reruns? Can a clean visit create a change or an invalid draft disappear?</td>
+</tr>
+<tr>
+<td><code>ui/forms.py</code>, <code>ui/field_remap.py</code>, <code>ui/dimension_profile.py</code>, <code>config/validate.py</code></td>
+<td>Do the form, preview, validator and runtime agree on field names, types and transform order? Can an unsupported expression survive an unrelated edit?</td>
+</tr>
+<tr>
+<td><code>ui/recipe_library.py</code>, <code>recipes/kpi.py</code>, <code>ui/views/ai_config_studio.py</code></td>
+<td>Does the reviewed proposal match the installed objects? Are shared processors reused only when compatible? Does Studio leave workspace files untouched until its final Apply?</td>
+</tr>
+<tr>
+<td><code>ui/builder.py</code>, <code>config/writing.py</code>, <code>config/watch.py</code></td>
+<td>Where is the reviewed revision rechecked under lock? Which writes receive post-validation, rollback and cache invalidation?</td>
+</tr>
+<tr>
+<td><code>ui/views/data_load.py</code>, <code>ui/freshness.py</code>, <code>ui/instrumentation.py</code></td>
+<td>Does the next action reflect outstanding refreshes? Can a stale result look current? Are logs limited to permitted fields?</td>
+</tr>
+</tbody>
+</table>
+<p>Run three targeted fault tests on isolated copies.</p>
+<ol>
+<li>Open sessions A and B on one revision. Apply in B after A reviews. Retry
+   Apply or deletion in A. Check that B's changes survive and stale approval
+   cannot silently modify a different object.</li>
+<li>Inject an exception after each individual file write and at post-validation.
+   Compare original bytes and file existence, including <code>ai.yaml</code>. Reload
+   and retry once. Check for duplicate objects and false success notices.</li>
+<li>Preview source, processor and metric deletion separately. Compare the
+   proposed dependency paths with the actual diff. Check transitive formulas,
+   orphaned page filters, chat descriptions, last-page removal and cancellation.
+   Confirm aggregate files and run history survive catalog deletion.</li>
+</ol>
+<h2 id="5-test-whether-simplification-helps">5. Test whether simplification helps<a class="headerlink" href="#5-test-whether-simplification-helps" title="Permanent link">&para;</a></h2>
+<p>Observe first-time analysts and experienced maintainers separately. Give them
+the two tasks without menu names, then ask them to repair a missing field and
+resume an interrupted edit. Before Apply ask what will change, what will remain
+unsaved and whether they need to run data. Record their predictions before
+revealing the result.</p>
+<p>Capture numbered screenshots of each stable step using synthetic data. Link
+each observation to a step, action and consequence. Test keyboard operation,
+focus after reruns, screen-reader labels, error announcements, narrow windows
+and 200% zoom directly. Measure unaided completion, wrong saves, backtracking,
+help requests, time to first correct result and slow reruns. Separate waiting
+for ingestion from editing time. Follow the
+<a href="../../guides/operations/authoring-rollout/">rollout measurement rules</a>.</p>
+<table>
+<thead>
+<tr>
+<th>If observed</th>
+<th>Compare with the current flow</th>
+<th>Guardrail</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Users traverse nine steps to make one edit</td>
+<td>Offer task entry for adding a source, changing a metric or building a report alongside the guided route</td>
+<td>Keep direct access and draft recovery.</td>
+</tr>
+<tr>
+<td>Users cannot choose a processor</td>
+<td>Start with the business question and show compatible choices with reasons and missing fields</td>
+<td>Never silently change shared calculation rules.</td>
+</tr>
+<tr>
+<td>Users miss a blocking error</td>
+<td>Link the summary to the exact field and show a valid example with the correction</td>
+<td>Preserve entered values and technical diagnostics.</td>
+</tr>
+<tr>
+<td>Users confuse Apply, Export and Run data</td>
+<td>Show a short change summary, affected reports and the next required action</td>
+<td>Keep exact YAML review and explicit ingestion.</td>
+</tr>
+</tbody>
+</table>
+<p>Change one variable per comparison. Use equivalent tasks and alternate the
+order across participants. Keep changes that improve observed task outcomes
+without introducing wrong saves, hidden side effects or accessibility regressions.
+For code simplification, first reproduce divergent behavior in a test. Then
+consolidate one duplicated rule at a time and rerun both authoring paths.</p>
+<h2 id="6-triage-and-verify">6. Triage and verify<a class="headerlink" href="#6-triage-and-verify" title="Permanent link">&para;</a></h2>
+<p>Log each finding with task ID, fixture, commit, steps, expected and actual
+behavior, impact, screenshot or diff, code location and regression test.
+Separate confirmed defects, usability observations and unverified hypotheses.</p>
+<ul>
+<li><strong>P0</strong> — silent incorrect results, unintended overwrite, data loss or sensitive data exposure.</li>
+<li><strong>P1</strong> — blocked core task, unsafe recovery or misleading refresh instructions.</li>
+<li><strong>P2</strong> — recoverable confusion, repeated work or reproducible slowdown.</li>
+<li><strong>P3</strong> — minor wording or presentation issue with no effect on task completion.</li>
+</ul>
+<p>Finish the audit with a coverage matrix, reproducible findings, explicit gaps
+and a prioritized change list. Fix correctness and recovery before testing UX
+changes. Close a defect only after reproducing it on the original revision,
+verifying the fix and checking adjacent workflows. Require no open P0/P1 issues
+for release, rerun the affected suites and both tasks, and update the relevant
+guides with any behavior change. Stop test servers and verify their ports are free.</p>
+<h3 id="regression-coverage-for-the-first-audit">Regression coverage for the first audit<a class="headerlink" href="#regression-coverage-for-the-first-audit" title="Permanent link">&para;</a></h3>
+<p>Run <code>uv run pytest -q tests/unit/test_builder_regressions.py</code> for the focused
+checks below. Each test uses an isolated empty or demo workspace.</p>
+<table>
+<thead>
+<tr>
+<th>Finding</th>
+<th>Required behavior</th>
+<th>Representative test</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>P0 01</td>
+<td>Builder and Studio retain report themes across navigation</td>
+<td><code>test_settings_preserve_theme</code>, <code>test_studio_settings</code></td>
+</tr>
+<tr>
+<td>P0 02</td>
+<td>Chat Review retains the saved prompt</td>
+<td><code>test_chat_preserves_prompt</code></td>
+</tr>
+<tr>
+<td>P0 03</td>
+<td>A stale edit or a duplicate ID cannot overwrite a metric</td>
+<td><code>test_concurrent_edit</code>, <code>test_metric_conflict_under_lock</code></td>
+</tr>
+<tr>
+<td>P0 04</td>
+<td>A changed catalog invalidates a cascade preview</td>
+<td><code>test_stale_cascade</code>, <code>test_cascade_rechecks_reviewed_catalog</code></td>
+</tr>
+<tr>
+<td>P1 05</td>
+<td>Restore skips action widgets, including in older copies</td>
+<td><code>test_restore</code>, <code>test_restoring_legacy_widget_snapshot_ignores_actions</code></td>
+</tr>
+<tr>
+<td>P1 06</td>
+<td>Reopening a formula preserves its expression</td>
+<td><code>test_formula_return</code></td>
+</tr>
+<tr>
+<td>P1 07</td>
+<td>Incomplete YAML remains editable in the session</td>
+<td><code>test_preserve_invalid_edit</code></td>
+</tr>
+<tr>
+<td>P1 08</td>
+<td>A label change preserves recipe provenance</td>
+<td><code>test_recipe_label</code></td>
+</tr>
+<tr>
+<td>P1 09</td>
+<td>Tabs retain independent recovery copies</td>
+<td><code>test_checkpoint_ownership</code>, <code>test_restore_displaced_checkpoint</code>, <code>test_edit_while_recovery_is_pending</code></td>
+</tr>
+<tr>
+<td>P1 10</td>
+<td>Failed reloads and file changes invalidate observed fields</td>
+<td><code>test_reload_failure</code></td>
+</tr>
+<tr>
+<td>P1 11</td>
+<td>Repairs require valid replacements for all missing processors</td>
+<td><code>test_missing_processor_repair</code>, <code>test_repair_incompatible_reference_cannot_apply</code>, <code>test_processor_repair_requires_every_missing_binding</code></td>
+</tr>
+<tr>
+<td>P2 12</td>
+<td>A duplicate name remains selectable by ID in large and multilingual catalogs</td>
+<td><code>test_duplicate_metric_labels_are_searchable_by_id</code>, <code>test_many_duplicate_labels_remain_unique</code></td>
+</tr>
+<tr>
+<td>P2 navigation</td>
+<td>Navigation stays separate from Apply and ends at Export</td>
+<td><code>test_navigation_is_independent_of_recipe_review_and_settings</code></td>
+</tr>
+<tr>
+<td>P2 export</td>
+<td>Downloads exclude drafts and links reopen the correct object</td>
+<td><code>test_export_links_open_the_correct_draft</code></td>
+</tr>
+<tr>
+<td>P2 setup</td>
+<td>Missing definitions lead back to the intended task</td>
+<td><code>test_first_report_setup_and_prerequisite_return</code>, <code>test_catalog_search_opens_a_specific_report_and_processor</code></td>
+</tr>
+<tr>
+<td>P2 after Apply</td>
+<td>Show one confirmation with a usable next action</td>
+<td><code>test_metric_apply_without_aggregates_shows_one_notice_and_run_data</code>, <code>test_available_metric_links_to_its_report</code>, <code>test_ready_metric_without_a_report_can_start_a_matching_tile</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="follow-up-audit-regression-coverage">Follow-up audit regression coverage<a class="headerlink" href="#follow-up-audit-regression-coverage" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Finding</th>
+<th>Required behavior</th>
+<th>Representative test</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>P0 concurrent editing</td>
+<td>Retain another session's file pattern, positive outcomes and timezone, including writes before the first local input</td>
+<td><code>test_stale_form_cannot_save_over_another_session</code></td>
+</tr>
+<tr>
+<td>P0 write race</td>
+<td>Reject duplicate creations, stale updates and processor renames under the lock</td>
+<td><code>test_object_baseline_and_creation_rechecked_inside_lock</code></td>
+</tr>
+<tr>
+<td>P1 chat conflict</td>
+<td>Keep a copyable local prompt in the session only</td>
+<td><code>test_chat_conflict_retains_copyable_local_text_only_in_session</code></td>
+</tr>
+<tr>
+<td>P1 recipe recovery</td>
+<td>Recover the ID and placement, require new review and clear discarded inputs</td>
+<td><code>test_reviewed_recipe_recovers_inputs_without_replaying_approval</code>, <code>test_discard_recipe_does_not_restore_inputs_or_approval</code></td>
+</tr>
+<tr>
+<td>P1 refresh</td>
+<td>Build through the forms, run explicitly, verify 40% and a stable rerun, then link to the page from Export</td>
+<td><code>test_first_report_through_forms_resolves_refresh_in_original_session</code></td>
+</tr>
+<tr>
+<td>P1 partial coverage</td>
+<td>Keep only sources still missing a successful matching run</td>
+<td><code>test_refresh_checks_each_source_and_preserves_target</code></td>
+</tr>
+<tr>
+<td>P2 next action</td>
+<td>Four stages, no writes before review, a separate run and an exact page link</td>
+<td><code>test_guided_first_report</code>, <code>test_first_report_failed_save_rolls_back_all_files</code></td>
+</tr>
+<tr>
+<td>P2 recipe placement</td>
+<td>Offer the first page and card during review and retain metric-only installation</td>
+<td><code>test_recipe_creates_first_page_only_after_review</code>, <code>test_first_report_through_forms_resolves_refresh_in_original_session</code></td>
+</tr>
+<tr>
+<td>P2 fields</td>
+<td>Suggest time from a fresh sample, allow summaries and recheck changed files</td>
+<td><code>test_first_report_summary</code>, <code>test_first_report_rechecks_changed_sample_and_outcomes</code></td>
+</tr>
+<tr>
+<td>P2 card defaults</td>
+<td>Preselect the only metric and provide a readable title and page without creating a draft on entry</td>
+<td><code>test_first_report_through_forms_resolves_refresh_in_original_session</code></td>
+</tr>
+<tr>
+<td>P2 entry and recovery</td>
+<td>Link from empty Home, require a fresh sample after recovery and block stale reviews</td>
+<td><code>test_empty_home_opens_first_report_and_leaving_is_clean</code>, <code>test_first_report_recovery_requires_new_sample_and_review</code>, <code>test_first_report_new_catalog_blocks_save_and_run</code></td>
+</tr>
+</tbody>
+</table>
+<p>In a browser start on empty Home, follow <strong>Create first report</strong> and check
+that each transition focuses the new heading. Edit a field midway down a
+form and verify the scroll position stays put. Follow <strong>Open report</strong> and
+verify the card displays 40% for the tutorial CSV.</p>
+<p>Also verify in a browser that Tab moves from Back to Continue to Apply after
+editing Settings. Choose Continue, follow the Settings draft link from Export,
+and restore the edited value. This covers the full-page rerun that a fragment
+test alone cannot verify.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.instant", "navigation.tracking", "navigation.tabs", "navigation.sections", "search.suggest", "search.highlight", "content.code.copy"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

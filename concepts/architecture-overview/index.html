@@ -2519,6 +2519,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../design/configuration-builder-audit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration Builder audit plan
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../meta/documentation-guide/" class="md-nav__link">
         
   
@@ -2889,6 +2917,12 @@ queries return the same envelope.</p>
 <p>The Streamlit app loads a <code>ValueStreamContext</code> for the active workspace. The
 context contains the resolved workspace path, loaded catalog, validation result,
 and shortened catalog hash. Page modules consume that context directly.</p>
+<p>The shell registers routes with <code>st.navigation</code>. Keep page implementations in
+<code>ui/views/</code>. A directory called <code>pages/</code> beside <code>ui/app.py</code> activates Streamlit's
+file-based routing before the shell runs. On a cold start this can reject a
+valid bookmark or run a view module without rendering the page. When upgrading
+an existing checkout, check for a leftover <code>ui/pages/</code> directory, even if it
+contains only a Python cache.</p>
 <table>
 <thead>
 <tr>
@@ -2902,35 +2936,39 @@ and shortened catalog hash. Page modules consume that context directly.</p>
 <td>Page setup and navigation</td>
 </tr>
 <tr>
-<td><code>ui/pages/data_load.py</code></td>
+<td><code>ui/views/data_load.py</code></td>
 <td>Upload, discovery, and source runs</td>
 </tr>
 <tr>
-<td><code>ui/pages/reports.py</code></td>
+<td><code>ui/views/reports.py</code></td>
 <td>Dashboard rendering, filters, presentation, inspect mode</td>
 </tr>
 <tr>
-<td><code>ui/pages/catalog.py</code></td>
+<td><code>ui/views/catalog.py</code></td>
 <td>Catalog inventory and validation visibility</td>
 </tr>
 <tr>
-<td><code>ui/pages/build.py</code></td>
+<td><code>ui/views/build.py</code></td>
 <td>Choice between sample-first and catalog-first authoring</td>
 </tr>
 <tr>
-<td><code>ui/pages/config_builder.py</code></td>
+<td><code>ui/views/config_builder.py</code></td>
 <td>Catalog-first builder, chat review, settings, and YAML export</td>
 </tr>
 <tr>
-<td><code>ui/pages/ai_config_studio.py</code></td>
+<td><code>ui/views/first_report.py</code></td>
+<td>Four-step first report setup and explicit source run</td>
+</tr>
+<tr>
+<td><code>ui/views/ai_config_studio.py</code></td>
 <td>Sample-driven catalog drafting with optional model assistance</td>
 </tr>
 <tr>
-<td><code>ui/pages/chat.py</code></td>
+<td><code>ui/views/chat.py</code></td>
 <td>Aggregate-aware chat over selected metrics</td>
 </tr>
 <tr>
-<td><code>ui/pages/ops.py</code></td>
+<td><code>ui/views/ops.py</code></td>
 <td>Runs, source status, chunks, and operational controls</td>
 </tr>
 </tbody>
@@ -2972,7 +3010,7 @@ popover so operational pages can prioritize business and run status.</p>
 </tr>
 <tr>
 <td>Add a UI workflow</td>
-<td><code>src/valuestream/ui/pages/</code>, shell navigation, user docs</td>
+<td><code>src/valuestream/ui/views/</code>, shell navigation, user docs</td>
 </tr>
 <tr>
 <td>Add a CLI command</td>

@@ -680,10 +680,21 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#before-you-start" class="md-nav__link">
+  <a href="#create-a-first-report-in-four-steps" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Before you start
+        Create a first report in four steps
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#explore-the-full-editor-with-the-demo-catalog" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Explore the full editor with the demo catalog
       
     </span>
   </a>
@@ -2505,6 +2516,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../design/configuration-builder-audit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration Builder audit plan
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../meta/documentation-guide/" class="md-nav__link">
         
   
@@ -2560,10 +2599,21 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#before-you-start" class="md-nav__link">
+  <a href="#create-a-first-report-in-four-steps" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Before you start
+        Create a first report in four steps
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#explore-the-full-editor-with-the-demo-catalog" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Explore the full editor with the demo catalog
       
     </span>
   </a>
@@ -2676,13 +2726,45 @@
 
 
 <h1 id="configuration-builder-tutorial">Configuration Builder tutorial<a class="headerlink" href="#configuration-builder-tutorial" title="Permanent link">&para;</a></h1>
-<p>Configuration Builder is the guided Streamlit workflow for reviewing and
-changing catalog YAML without editing every catalog file by hand. In this
-tutorial, you will inspect the workspace, apply a metric or report change, and
-finish with the correct data or report handoff.</p>
-<p>For the full application workflow, see the
+<p>Use <strong>Create first report</strong> to turn a file into a KPI card in four steps.
+You can then use the full editor to change individual definitions in your
+YAML catalog. For day-to-day viewing, see the
 <a href="../../guides/users/running-reports/">running reports guide</a>.</p>
-<h2 id="before-you-start">Before you start<a class="headerlink" href="#before-you-start" title="Permanent link">&para;</a></h2>
+<h2 id="create-a-first-report-in-four-steps">Create a first report in four steps<a class="headerlink" href="#create-a-first-report-in-four-steps" title="Permanent link">&para;</a></h2>
+<p>Start with a new folder called <code>first-report</code>. Save this example as
+<code>first-report/data/events.csv</code>.</p>
+<div class="highlight"><pre><span></span><code>Date,Channel,Outcome
+2026-01-01,A,Clicked
+2026-01-01,B,Clicked
+2026-01-01,B,Impression
+2026-01-01,B,Impression
+2026-01-01,B,Impression
+2026-01-01,B,Other
+</code></pre></div>
+<p>Open the workspace and choose <strong>Create first report</strong> on <strong>Home</strong> or
+<strong>Configuration Builder → Workspace Health</strong>.</p>
+<div class="highlight"><pre><span></span><code>uv<span class="w"> </span>run<span class="w"> </span>valuestream<span class="w"> </span>serve<span class="w"> </span>first-report<span class="w"> </span>--port<span class="w"> </span><span class="m">8501</span><span class="w"> </span>--headless
+</code></pre></div>
+<ol>
+<li><strong>Connect data</strong>. Set <strong>File format</strong> to <code>csv</code>, enter <code>events.csv</code> in
+   <strong>File or pattern</strong> and choose <strong>Load sample</strong>. Check that the time
+   column is <code>Date</code>. If asked for a format, select <strong>Date · 2026-01-01</strong>.</li>
+<li><strong>Choose a question</strong>. Keep <strong>Engagement rate</strong> and <code>Outcome</code>.
+   Confirm that <code>Clicked</code> is positive and <code>Impression</code> negative. Under
+   <strong>Break down by</strong> choose <code>Channel</code>. Select <strong>Review report</strong>.</li>
+<li><strong>Review the report</strong>. Name the report <strong>Responses</strong> and keep the card
+   title <strong>Engagement rate</strong>. The dash reserves space for the result.
+   Choose <strong>Back</strong> to revise the inputs or <strong>Save report</strong> to write the
+   reviewed source, processor, metric and report together.</li>
+<li><strong>Run and open</strong>. Choose <strong>Run data</strong>, wait for completion and select
+   <strong>Open report</strong>. On <strong>Overview</strong>, expect <strong>40%</strong>. Two clicks and three
+   impressions count toward the rate. The unclassified event <code>Other</code> is
+   excluded. The two channel rates have different denominators, so averaging
+   them would give the wrong total.</li>
+</ol>
+<h2 id="explore-the-full-editor-with-the-demo-catalog">Explore the full editor with the demo catalog<a class="headerlink" href="#explore-the-full-editor-with-the-demo-catalog" title="Permanent link">&para;</a></h2>
+<p>Stop the previous server before reusing its port. The remaining exercises
+use the populated demo workspace.</p>
 <p>Validate the workspace:</p>
 <div class="highlight"><pre><span></span><code>uv<span class="w"> </span>run<span class="w"> </span>valuestream<span class="w"> </span>validate<span class="w"> </span>examples/demo
 </code></pre></div>
@@ -2696,8 +2778,9 @@ recommended order. <strong>Jump to step</strong> is available for direct navigat
 <p>Start on <strong>Workspace Health</strong>. Review the source, processor, metric, dashboard,
 page, and tile counts, then expand validation details if the workspace needs
 attention. Resolve validation errors before authoring dependent objects.</p>
-<p>This step does not edit configuration, so its top-right primary action is
-<strong>Continue</strong>.</p>
+<p>In the demo workspace, try <strong>Find in catalog</strong> with
+<code>VS_Engagement_Rate</code> to open the existing metric directly. Use <strong>Jump to step</strong>
+to return to <strong>Workspace Health</strong>.</p>
 <h2 id="2-review-the-aggregate-model">2. Review the aggregate model<a class="headerlink" href="#2-review-the-aggregate-model" title="Permanent link">&para;</a></h2>
 <p>Continue through <strong>Sources</strong>, <strong>Dimensions</strong>, and <strong>Processors</strong>. These steps
 define how source rows become persisted aggregates.</p>
@@ -2713,9 +2796,9 @@ session-local and receives a new revision; it is not yet in the catalog. You
 can move to another step and return without losing it. Choose <strong>Discard draft</strong>
 to restore the persisted definition, or choose <strong>Apply to workspace</strong> to write
 and validate it.</p>
-<p>Applying configuration does not run the source. After a source, processor, or
-dimension Apply, choose the separate <strong>Run data</strong> handoff when you are ready to
-refresh aggregates.</p>
+<p>Applying configuration leaves ingestion idle. If the catalog has no processors,
+choose <strong>Create processor</strong> first. When a computation needs refreshing, choose
+the separate <strong>Run data</strong> handoff.</p>
 <p>To add another source, choose <strong>Create New Source</strong> on <strong>Sources</strong>. In an empty
 workspace, this editor opens automatically. Enter a unique Source ID, choose the
 reader, and set its root and file pattern. The default template looks for
@@ -2876,9 +2959,10 @@ presentation-only work can continue to the report.</p>
 <li><strong>Open report</strong> when the current aggregates are ready for reporting.</li>
 </ul>
 <p>Download sources, processors, metrics, or dashboards YAML directly. The
-buttons appear before the collapsed YAML previews. Downloads include only
-applied workspace configuration; discard or apply any remaining session draft
-before exporting.</p>
+buttons appear before validation and the collapsed YAML previews. Downloads
+include only applied configuration. Choose a <strong>Review</strong> button beside the
+downloads to return to a draft you want to include. <strong>Continue</strong> never saves
+a draft, and the final step only offers <strong>Back</strong> and <strong>Jump to step</strong> for navigation.</p>
 <h2 id="technical-details-and-raw-yaml">Technical details and Raw YAML<a class="headerlink" href="#technical-details-and-raw-yaml" title="Permanent link">&para;</a></h2>
 <p>The main workflow uses human labels. Open a collapsed <strong>Technical details</strong>
 section when you need exact generated YAML or an expression tree. Reports /

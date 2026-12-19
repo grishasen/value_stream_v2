@@ -2579,6 +2579,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../../design/configuration-builder-audit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration Builder audit plan
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../../meta/documentation-guide/" class="md-nav__link">
         
   
@@ -2971,7 +2999,11 @@ authoring capability is equivalent in both tools:</p>
   kind definition, the read-only <strong>Outputs</strong> contract, and the plain-language
   metric review. The agent drafts a short business <strong>Description</strong> for each
   new metric using your requirements and its configured calculation. Review
-  that text here and edit it before applying the draft. Existing descriptions
+  that text here and edit it before applying the draft. When charts share
+  a metric, check that each description identifies the question it answers,
+  the population filter and the displayed units. For an indexed chart,
+  verify the baseline for each series. See <a href="../../../reference/kpi-recipes/#choosing-the-engagement-chart">Choosing the engagement chart</a>.
+  Existing descriptions
   carry forward when an agent update omits the field. An incomplete kind form
   disables the draft update, and a no-op update preserves the exact authored
   definition.</li>
@@ -2991,7 +3023,9 @@ authoring capability is equivalent in both tools:</p>
   checkpoint.</li>
 <li><strong>Settings</strong> matches the Builder's workspace defaults: the grain options
   include <code>Week</code>, grains already present in the draft remain selectable, and
-  the update action is gated on at least one grain and a parseable theme YAML.</li>
+  the update action is gated on at least one grain and a parseable theme YAML.
+  When you reopen the editor, <strong>Theme YAML</strong> is populated from the draft.
+  Updating other settings leaves the draft's theme intact.</li>
 </ul>
 <p>The <strong>Suggested Group-By Fields</strong> profile treats source-provided <code>Day</code>, <code>Month</code>,
 <code>Quarter</code>, and <code>Year</code> fields as explicit recommended calendar granularities,
