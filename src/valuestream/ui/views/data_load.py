@@ -28,7 +28,7 @@ from valuestream.ui.instrumentation import (
     record_event,
     workflow_from_handoff,
 )
-from valuestream.ui.pages import config_builder
+from valuestream.ui.views import config_builder
 from valuestream.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -309,8 +309,13 @@ def render(ctx: ValueStreamContext) -> None:
             _render_source_tab(ctx, source, force_default=force_all)
 
     if runs_active:
-        time.sleep(1.5)
-        st.rerun()
+        poll_background_runs()
+
+
+def poll_background_runs() -> None:
+    """Keep the current workflow visible while the shared run registry is active."""
+    time.sleep(1.5)
+    st.rerun()
 
 
 def _ordered_sources(sources: Iterable[Any]) -> list[Any]:

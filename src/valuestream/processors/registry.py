@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TypeAlias
 
 from valuestream.config import model
 from valuestream.processors.binary_outcome import BinaryOutcomeProcessor
@@ -15,7 +14,8 @@ from valuestream.processors.numeric_distribution import NumericDistributionProce
 from valuestream.processors.score_distribution import ScoreDistributionProcessor
 from valuestream.processors.snapshot import SnapshotProcessor
 
-ProcessorRuntime: TypeAlias = (
+# Keep the exported union usable with isinstance().
+ProcessorRuntime = (
     BinaryOutcomeProcessor
     | FrequencyResponseProcessor
     | NumericDistributionProcessor
@@ -25,7 +25,7 @@ ProcessorRuntime: TypeAlias = (
     | FunnelProcessor
     | SnapshotProcessor
 )
-ProcessorFactory: TypeAlias = Callable[..., ProcessorRuntime]
+type ProcessorFactory = Callable[..., ProcessorRuntime]
 
 _PROCESSOR_FACTORIES: dict[str, ProcessorFactory] = {
     "binary_outcome": BinaryOutcomeProcessor,

@@ -18,7 +18,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
-from typing import Literal, TypeVar, cast
+from typing import Literal, cast
 from urllib.parse import quote
 from uuid import uuid4
 
@@ -49,7 +49,6 @@ _MEMORY_LIMIT_PATTERN = re.compile(
     r"[0-9]+\.[0-9]*[1-9][0-9]*))\s*[KMGT](?:i?B)?",
     re.IGNORECASE,
 )
-_FrameT = TypeVar("_FrameT", pl.DataFrame, pl.LazyFrame)
 _CollectEngine = Literal["auto", "streaming"]
 _RESERVED_COLUMNS = frozenset({SHARD_COLUMN, CHUNK_ID_COLUMN})
 logger = get_logger(__name__)
@@ -161,12 +160,12 @@ def rolling_checkpoint_path(
     )
 
 
-def assign_customer_shard(
-    frame: _FrameT,
+def assign_customer_shard[FrameT: (pl.DataFrame, pl.LazyFrame)](
+    frame: FrameT,
     *,
     customer_column: str,
     shard_count: int,
-) -> _FrameT:
+) -> FrameT:
     """Add the deterministic internal customer-hash shard column."""
 
     _validate_shard_request(frame, customer_column=customer_column, shard_count=shard_count)

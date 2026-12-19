@@ -12,7 +12,7 @@ from streamlit.testing.v1 import AppTest
 from valuestream.config.canonical import catalog_config_hash
 from valuestream.config.loader import load
 from valuestream.ui import ai_studio_checkpoint, builder
-from valuestream.ui.pages import ai_config_studio as studio_page
+from valuestream.ui.views import ai_config_studio as studio_page
 
 
 def _catalog_draft(workspace_name: str = "workspace") -> dict[str, object]:
@@ -92,7 +92,7 @@ def _prepare_workspace(workspace: Path) -> tuple[Path, str, str]:
 
 def _render_deterministic_studio(workspace: str) -> None:
     from valuestream.ui.context import load_context  # noqa: PLC0415
-    from valuestream.ui.pages import ai_config_studio as page  # noqa: PLC0415
+    from valuestream.ui.views import ai_config_studio as page  # noqa: PLC0415
 
     page._render_studio(
         load_context(workspace),
@@ -111,7 +111,9 @@ def test_ai_studio_checkpoint_safe_roundtrip_omits_private_runtime_state(
     _sample, relative, identity = _prepare_workspace(tmp_path)
     now = dt.datetime(2026, 7, 18, 12, 30, tzinfo=dt.UTC)
     session = _workspace_state(relative, identity)
-    draft_with_prompt = dict(session["ai_studio_draft"])  # type: ignore[arg-type]
+    draft = session["ai_studio_draft"]
+    assert isinstance(draft, dict)
+    draft_with_prompt = dict(draft)
     draft_with_prompt["chat_with_data"] = {"agent_prompt": "PRIVATE-DRAFT-PROMPT"}
     session["ai_studio_draft"] = draft_with_prompt
 

@@ -33,7 +33,7 @@ def _safe_registry(*, workspace_name: str = "recovered_workspace") -> dict[str, 
 
 def _render_builder(workspace: str) -> None:
     from valuestream.ui.context import load_context  # noqa: PLC0415
-    from valuestream.ui.pages.config_builder import _builder_steps  # noqa: PLC0415
+    from valuestream.ui.views.config_builder import _builder_steps  # noqa: PLC0415
 
     _builder_steps(load_context(workspace))
 
@@ -76,7 +76,9 @@ def test_checkpoint_round_trip_is_json_safe_and_redacts_private_state(tmp_path: 
         chat_status,
         widget_prefixes=("builder_chat_",),
     )
-    registry.update(chat_state[builder.BUILDER_DRAFTS_KEY])  # type: ignore[arg-type]
+    chat_drafts = chat_state[builder.BUILDER_DRAFTS_KEY]
+    assert isinstance(chat_drafts, dict)
+    registry.update(chat_drafts)
 
     unsafe_state: dict[str, object] = {
         "builder_source_name": "safe-name",
@@ -96,7 +98,9 @@ def test_checkpoint_round_trip_is_json_safe_and_redacts_private_state(tmp_path: 
         unsafe_status,
         widget_prefixes=("builder_source_",),
     )
-    registry.update(unsafe_state[builder.BUILDER_DRAFTS_KEY])  # type: ignore[arg-type]
+    unsafe_drafts = unsafe_state[builder.BUILDER_DRAFTS_KEY]
+    assert isinstance(unsafe_drafts, dict)
+    registry.update(unsafe_drafts)
 
     path = builder_checkpoint.write_builder_checkpoint(
         tmp_path,
@@ -269,7 +273,7 @@ def test_clean_builder_navigation_round_trips_through_url_query(tmp_path: Path) 
         import streamlit as st  # noqa: PLC0415
 
         from valuestream.ui.context import load_context  # noqa: PLC0415
-        from valuestream.ui.pages import config_builder as page  # noqa: PLC0415
+        from valuestream.ui.views import config_builder as page  # noqa: PLC0415
 
         if not st.session_state.get("qa_builder_query_seeded"):
             st.query_params[page.BUILDER_STEP_QUERY_PARAM] = initial_query_step

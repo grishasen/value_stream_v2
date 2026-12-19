@@ -144,12 +144,12 @@ def _write_data(ws: Path) -> None:
     data = ws / "data"
     data.mkdir()
     rows = [
-        _row("2024-01-01", "Web", "Impression", 0.10, 0.12, "c1", "i1"),
-        _row("2024-01-01", "Web", "Clicked", 0.90, 0.88, "c2", "i2"),
-        _row("2024-01-01", "Mobile", "Impression", 0.20, 0.25, "c3", "i3"),
-        _row("2024-01-01", "Mobile", "Clicked", 0.80, 0.76, "c4", "i4"),
-        _row("2024-01-02", "Web", "Impression", 0.15, 0.18, "c5", "i5"),
-        _row("2024-01-02", "Web", "Clicked", 0.95, 0.92, "c6", "i6"),
+        _row("2024-01-01", "Web", "Impression", 0.10, 0.12, customer="c1", interaction="i1"),
+        _row("2024-01-01", "Web", "Clicked", 0.90, 0.88, customer="c2", interaction="i2"),
+        _row("2024-01-01", "Mobile", "Impression", 0.20, 0.25, customer="c3", interaction="i3"),
+        _row("2024-01-01", "Mobile", "Clicked", 0.80, 0.76, customer="c4", interaction="i4"),
+        _row("2024-01-02", "Web", "Impression", 0.15, 0.18, customer="c5", interaction="i5"),
+        _row("2024-01-02", "Web", "Clicked", 0.95, 0.92, customer="c6", interaction="i6"),
     ]
     pl.DataFrame(rows).write_parquet(data / "ih_20240101000000.parquet")
 
@@ -160,6 +160,7 @@ def _row(
     outcome: str,
     propensity: float,
     final_propensity: float,
+    *,
     customer: str,
     interaction: str,
 ) -> dict[str, object]:

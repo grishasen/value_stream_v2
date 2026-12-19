@@ -27,7 +27,7 @@ from valuestream.recipes import (
     resolve_recipe_parameters,
     unique_artifact_id,
 )
-from valuestream.ui import components, config_help
+from valuestream.ui import builder, components, config_help
 from valuestream.utils.names import dedupe_strings as _dedupe
 
 
@@ -72,12 +72,40 @@ class RecipeBindingSelection:
     state_additions: dict[str, dict[str, Any]]
 
 
-def render_recipe_library(  # noqa: PLR0911, PLR0915
+def new_report_target(catalog: model.Catalog, title: str) -> ReportPageTarget:
+    """Give each new report a dedicated dashboard and a readable first page."""
+    dashboard_id = builder.stable_catalog_id(
+        title, fallback="dashboard", existing_ids=[d.id for d in catalog.dashboards.dashboards]
+    )
+    return ReportPageTarget(
+        dashboard_id,
+        title,
+        builder.stable_catalog_id("Overview", fallback="page", parent_id=dashboard_id),
+        "Overview",
+    )
+
+
+def recommended_chart(metric: model.Metric) -> str | None:
+    binding = metric.recipe
+    if not binding:
+        return None
+    return next(
+        (
+            recipe.report.chart
+            for recipe in load_builtin_kpi_recipes().recipes
+            if recipe.id == binding.id and recipe.version == binding.version
+        ),
+        None,
+    )
+
+
+def render_recipe_library(  # noqa: PLR0911, PLR0912, PLR0915
     *,
     catalog: model.Catalog,
     key_prefix: str,
     submit_label: str,
     expanded: bool = False,
+    preserve_draft_inputs: bool = False,
     submit_placeholder: Any | None = None,
 ) -> RecipeInstallRequest | None:
     """Render one reusable recipe browser and return a validated install request."""
@@ -129,14 +157,17 @@ def render_recipe_library(  # noqa: PLR0911, PLR0915
             ),
         )
 
-        recipe = st.selectbox(
+        # Store stable IDs so a recovered selection always binds to the current library.
+        by_id = {item.id: item for item in recipes}
+        recipe_id = st.selectbox(
             "Recipe",
-            recipes,
+            list(by_id),
             index=recipes.index(default_recipe),
-            format_func=lambda item: f"{item.title} · {item.domain}",
+            format_func=lambda key: f"{by_id[key].title} · {by_id[key].domain}",
             key=f"{key_prefix}_recipe",
             help=config_help.field_help("recipe.selector"),
         )
+        recipe = by_id[recipe_id]
         _render_recipe_description(recipe)
         parameter_values = _render_recipe_parameters(
             recipe,
@@ -200,7 +231,13 @@ def render_recipe_library(  # noqa: PLR0911, PLR0915
         targets = _report_targets(dashboards)
         target_options = sorted(targets, key=lambda value: _text_sort_key(targets[value][0]))
         default_metric_id = unique_artifact_id(recipe.default_metric_id, metric_names)
-        install_key = f"{mapping_key}_{_key_fragment(default_metric_id)}_install"
+        # Builder resets these keys after Apply. Other callers start a fresh form
+        # when the next available ID changes, including after a Studio draft edit.
+        install_key = (
+            f"{mapping_key}_install"
+            if preserve_draft_inputs
+            else f"{mapping_key}_{_key_fragment(default_metric_id)}_install"
+        )
         with st.container(border=True):
             metric_id = st.text_input(
                 "Metric ID",
@@ -212,14 +249,21 @@ def render_recipe_library(  # noqa: PLR0911, PLR0915
                 "Add the recommended tile to a report",
                 value=bool(targets),
                 key=f"{install_key}_add_to_report",
-                disabled=not targets,
-                help=(
-                    f"{config_help.field_help('recipe.add_tile')}\n\n"
-                    "Create a dashboard page first to enable report placement."
-                    if not targets
-                    else config_help.field_help("recipe.add_tile")
-                ),
+                disabled=not targets and not preserve_draft_inputs,
+                help=config_help.field_help("recipe.add_tile"),
             )
+            new_title = ""
+            if not targets and preserve_draft_inputs:
+                st.caption(
+                    "Turn this on to create the first report, or leave it off to add only the metric."
+                )
+                if add_to_report:
+                    new_title = st.text_input(
+                        "Report name", value=recipe.title, key=f"{install_key}_report_name"
+                    ).strip()
+                    if not new_title:
+                        st.warning("Enter a report name before reviewing.")
+                        return None
             target_key = (
                 st.selectbox(
                     "Report page",
@@ -255,6 +299,11 @@ def render_recipe_library(  # noqa: PLR0911, PLR0915
             if add_to_report and target_key:
                 _, report_target, existing_tile_ids = targets[target_key]
                 tile_id = unique_artifact_id(f"{_catalog_slug(metric_id)}_tile", existing_tile_ids)
+            elif new_title:
+                report_target = new_report_target(catalog, new_title)
+                tile_id = builder.stable_catalog_id(
+                    recipe.title, fallback="tile", parent_id=report_target.page_id
+                )
             request = build_recipe_install_request(
                 catalog=catalog,
                 recipe=recipe,
@@ -270,7 +319,9 @@ def render_recipe_library(  # noqa: PLR0911, PLR0915
             st.error(str(exc))
             return None
 
-        fingerprint = recipe_install_fingerprint(request)
+        fingerprint = config_canonical.config_hash(
+            [recipe_install_fingerprint(request), config_canonical.catalog_config_hash(catalog)]
+        )
         preview_key = f"{install_key}_preview_fingerprint"
         if review_requested:
             st.session_state[preview_key] = fingerprint
@@ -408,6 +459,13 @@ def _state_definition_source_fields(definition: dict[str, Any]) -> list[str]:
     return _dedupe(fields)
 
 
+def report_patch(target: ReportPageTarget, tile: dict[str, Any]) -> dict[str, Any]:
+    """Describe the page and tile in the same shape as dashboards.yaml."""
+    page = {"id": target.page_id, "title": target.page_title, "tiles": [tile]}
+    dashboard = {"id": target.dashboard_id, "title": target.dashboard_title, "pages": [page]}
+    return {"dashboards": [dashboard]}
+
+
 def recipe_install_preview_files(request: RecipeInstallRequest) -> dict[str, str]:
     """Return exact generated YAML patches in deterministic write order."""
 
@@ -420,24 +478,8 @@ def recipe_install_preview_files(request: RecipeInstallRequest) -> dict[str, str
         {"metrics": {request.metric_id: request.metric_def}}, sort_keys=False
     )
     if request.report_target and request.tile_def:
-        target = request.report_target
         files["dashboards.yaml"] = yaml.safe_dump(
-            {
-                "dashboards": [
-                    {
-                        "id": target.dashboard_id,
-                        "title": target.dashboard_title,
-                        "pages": [
-                            {
-                                "id": target.page_id,
-                                "title": target.page_title,
-                                "tiles": [request.tile_def],
-                            }
-                        ],
-                    }
-                ]
-            },
-            sort_keys=False,
+            report_patch(request.report_target, request.tile_def), sort_keys=False
         )
     return files
 
@@ -732,6 +774,7 @@ def _render_field_algorithm_binding(  # noqa: PLR0912
     if not resolved_algorithm and len(algorithms) == 1:
         resolved_algorithm = algorithms[0]
 
+    selected_algorithm: str | None
     if len(algorithms) == 1:
         selected_algorithm = st.text_input(
             "Algorithm",
@@ -770,13 +813,15 @@ def _render_field_algorithm_binding(  # noqa: PLR0912
         return selected
     scopes = _dedupe([option.scope for option in matching])
     if scopes and len(scopes) == len(matching):
-        return st.selectbox(
+        by_value = {option.value: option for option in matching}
+        population = st.selectbox(
             "Population",
-            matching,
-            format_func=lambda option: option.scope,
+            list(by_value),
+            format_func=lambda value: by_value[value].scope,
             key=f"{key_prefix}_{item.role}_population",
             help=config_help.field_help("recipe.population"),
         )
+        return by_value[population]
     st.warning(
         "Multiple persisted aggregates have the same business field and algorithm but no "
         "distinguishing population metadata. Clarify the processor states before installing "
@@ -814,17 +859,19 @@ def _render_choice_binding(
         )
         return option
     resolved_option = next((option for option in options if option.value == resolved), None)
-    widget_options: list[RecipeBindingOption | None] = (
-        options if resolved_option else [None, *options]
-    )
-    return st.selectbox(
+    by_value = {option.value: option for option in options}
+    widget_options = list(by_value) if resolved_option else ["", *by_value]
+    selected = st.selectbox(
         item.label,
         widget_options,
-        index=widget_options.index(resolved_option) if resolved_option else 0,
-        format_func=lambda option: option.label if option else f"Select {item.label.casefold()}",
+        index=widget_options.index(resolved_option.value) if resolved_option else 0,
+        format_func=lambda value: (
+            by_value[value].label if value else f"Select {item.label.casefold()}"
+        ),
         key=f"{key_prefix}_{item.role}_choice",
         help=item.description or config_help.field_help("recipe.binding"),
     )
+    return by_value.get(selected)
 
 
 def _paired_options(

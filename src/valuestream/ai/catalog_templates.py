@@ -10,13 +10,13 @@ TemplateName = Literal["daily_rows", "interaction_metrics"]
 PEGA_TIMESTAMP_FORMAT = "%Y%m%dT%H%M%S%.3f %Z"
 
 METRIC_DESCRIPTION_GUIDE = (
-    "State the business question, eligible population, counting unit and calculation. "
-    "For rates name the numerator and denominator. For similar metrics, identify the "
-    "agreed default for an unqualified question and the wording that selects each "
-    "alternative. If the default is unknown, say what to clarify. Name the output to "
-    "filter or sort, its unit and when it is valid, including zero vs null if relevant. "
-    "For experiment p-values use Pearson chi2_p_val across eligible variants by default "
-    "and z_p_val for explicit Test vs Control, when those tests are configured."
+    "State the question, eligible population, counting unit and calculation. "
+    "For rates name the numerator and denominator. "
+    "Give the agreed default or what to clarify, and wording that selects alternatives. "
+    "Name the filter/sort output, unit, validity and zero vs null meaning. "
+    "For charts sharing a metric, map questions to views and distinguish filters from indexing. "
+    "For experiments use Pearson chi2_p_val across eligible variants by default and "
+    "z_p_val for explicit Test vs Control when configured."
 )
 
 

@@ -222,11 +222,11 @@ def validate_catalog(  # noqa: PLR0915
                     page.id,
                     tile,
                     issues,
-                    metric_kinds,
-                    metric_processor_kinds,
-                    report_fields_by_metric.get(tile.metric),
-                    report_axes_by_metric.get(tile.metric),
-                    catalog.metrics.metrics,
+                    metric_kinds=metric_kinds,
+                    metric_processor_kinds=metric_processor_kinds,
+                    report_fields=report_fields_by_metric.get(tile.metric),
+                    report_axes=report_axes_by_metric.get(tile.metric),
+                    metrics=catalog.metrics.metrics,
                 )
             _validate_page_filters(
                 dashboard.id,
@@ -401,6 +401,7 @@ def _validate_tile_config(  # noqa: PLR0915
     page_id: str,
     tile: model.Tile,
     issues: list[CatalogIssue],
+    *,
     metric_kinds: Mapping[str, str] | None = None,
     metric_processor_kinds: Mapping[str, str] | None = None,
     report_fields: frozenset[str] | None = None,
@@ -540,7 +541,7 @@ def _validate_tile_config(  # noqa: PLR0915
                 message="kpi_card must be scalar and cannot define group_by",
             )
         )
-    if tile.chart == "combo":
+    if isinstance(tile, model.ComboTile):
         _validate_combo_metrics(tile, values, location, metrics or {}, issues)
     metric = (metrics or {}).get(tile.metric)
     if metric is not None:
@@ -569,7 +570,7 @@ def _validate_tile_config(  # noqa: PLR0915
 
 
 def _validate_combo_metrics(
-    tile: model.Tile,
+    tile: model.ComboTile,
     values: Mapping[str, Any],
     location: str,
     metrics: Mapping[str, model.Metric],
@@ -1203,30 +1204,30 @@ def _validate_metric_state_references(  # noqa: PLR0911
         _require_state_type(
             metric_name,
             processor,
-            "state",
-            metric.state,
-            {"cpc", "hll", "theta"},
-            issues,
+            field_name="state",
+            state_name=metric.state,
+            allowed_types={"cpc", "hll", "theta"},
+            issues=issues,
         )
         return
     if isinstance(metric, model.TopKItemsMetric):
         _require_state_type(
             metric_name,
             processor,
-            "state",
-            metric.state,
-            {"topk"},
-            issues,
+            field_name="state",
+            state_name=metric.state,
+            allowed_types={"topk"},
+            issues=issues,
         )
         return
     if isinstance(metric, model.DistributionMetric | model.QuantileMetric):
         _require_state_type(
             metric_name,
             processor,
-            "state",
-            metric.state,
-            {"tdigest", "kll"},
-            issues,
+            field_name="state",
+            state_name=metric.state,
+            allowed_types={"tdigest", "kll"},
+            issues=issues,
         )
         return
     if isinstance(metric, model.SetOpMetric):
@@ -1242,10 +1243,10 @@ def _validate_metric_state_references(  # noqa: PLR0911
             _require_state_type(
                 metric_name,
                 processor,
-                field_name,
-                getattr(metric, field_name),
-                allowed_types,
-                issues,
+                field_name=field_name,
+                state_name=getattr(metric, field_name),
+                allowed_types=allowed_types,
+                issues=issues,
             )
         if isinstance(processor, model.EntityLifecycleProcessor):
             if metric.entity_column != processor.keys.customer_id:
@@ -1305,10 +1306,10 @@ def _validate_metric_state_references(  # noqa: PLR0911
         _require_state_type(
             metric_name,
             processor,
-            field_name,
-            getattr(metric, field_name),
-            {"tdigest"},
-            issues,
+            field_name=field_name,
+            state_name=getattr(metric, field_name),
+            allowed_types={"tdigest"},
+            issues=issues,
         )
 
 
@@ -1330,10 +1331,10 @@ def _validate_set_op_metric(
         _require_state_type(
             metric_name,
             processor,
-            f"operands[{index}].state",
-            state,
-            {"theta"},
-            issues,
+            field_name=f"operands[{index}].state",
+            state_name=state,
+            allowed_types={"theta"},
+            issues=issues,
         )
     for index, operand in enumerate(metric.operands):
         _validate_set_time_window(metric_name, index, operand.time_window, issues)
@@ -1375,6 +1376,7 @@ def _is_duration(value: object, *, positive: bool) -> bool:
 def _require_state_type(
     metric_name: str,
     processor: model.Processor,
+    *,
     field_name: str,
     state_name: str,
     allowed_types: set[str],

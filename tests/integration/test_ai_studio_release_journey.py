@@ -6,13 +6,13 @@ import copy
 import datetime as dt
 import hashlib
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import duckdb
 import polars as pl
 import pyarrow.parquet as pq
 import pytest
+from tests.ui_fixtures import stub_context
 
 from valuestream.ai import (
     apply_draft_operations,
@@ -29,7 +29,7 @@ from valuestream.config.loader import load
 from valuestream.engine import clean_rebuild, run_source
 from valuestream.query import query_metric, query_metric_result
 from valuestream.ui import builder
-from valuestream.ui.pages import ai_config_studio as studio
+from valuestream.ui.views import ai_config_studio as studio
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 FULL_FIXTURE_RELATIVE = Path(
@@ -512,7 +512,7 @@ def test_no_provider_release_journey_is_executable_and_idempotent(
         valid, issues = validate_draft_catalog(draft)
         assert valid, issues
 
-        studio._apply_draft(SimpleNamespace(workspace=workspace), draft)
+        studio._apply_draft(stub_context(workspace=workspace), draft)
     finally:
         studio.st.session_state.clear()
 

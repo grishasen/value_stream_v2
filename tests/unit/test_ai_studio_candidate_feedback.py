@@ -7,7 +7,7 @@ import json
 import pytest
 
 from valuestream.ai.studio import DraftAttemptDiagnostic, DraftCandidateResult
-from valuestream.ui.pages import ai_config_studio as studio_page
+from valuestream.ui.views import ai_config_studio as studio_page
 
 RAW_MODEL_RESPONSE = "PRIVATE-CUSTOMER-42 from /Users/alice/private-response.yaml"
 
@@ -321,12 +321,11 @@ def test_prior_draft_uses_neutral_preserved_wording_after_candidate_failure(
     monkeypatch.setattr(studio_page, "_draft_files", lambda *_args: {})
 
     def app() -> None:
-        from types import SimpleNamespace  # noqa: PLC0415 - isolated AppTest source
-
         import polars as pl  # noqa: PLC0415 - isolated AppTest source
         import streamlit as st  # noqa: PLC0415 - isolated AppTest source
 
-        from valuestream.ui.pages import ai_config_studio as page  # noqa: PLC0415
+        from tests.ui_fixtures import stub_context  # noqa: PLC0415 - isolated AppTest source
+        from valuestream.ui.views import ai_config_studio as page  # noqa: PLC0415
 
         st.session_state["ai_studio_draft"] = {"revision": "accepted"}
         st.session_state["ai_studio_pending_draft"] = None
@@ -338,7 +337,7 @@ def test_prior_draft_uses_neutral_preserved_wording_after_candidate_failure(
             "scope_signature": page._ai_sharing_signature(),
         }
         page._ai_draft(
-            SimpleNamespace(catalog_hash="workspace-hash"),
+            stub_context(catalog_hash="workspace-hash"),
             pl.DataFrame({"Channel": ["Web"]}),
             ["Channel"],
             None,

@@ -7,12 +7,13 @@ from types import SimpleNamespace
 
 import polars as pl
 
+from tests.ui_fixtures import stub_context
 from valuestream.ui import components
-from valuestream.ui.pages import home
+from valuestream.ui.views import home
 
 
 def test_dashboard_inventory_counts_pages_and_tiles() -> None:
-    ctx = SimpleNamespace(
+    ctx = stub_context(
         catalog=SimpleNamespace(
             dashboards=SimpleNamespace(
                 dashboards=[
@@ -32,7 +33,7 @@ def test_dashboard_inventory_counts_pages_and_tiles() -> None:
 
 
 def test_validation_issue_counts_split_errors_and_warnings() -> None:
-    ctx = SimpleNamespace(
+    ctx = stub_context(
         validation=SimpleNamespace(
             issues=[
                 SimpleNamespace(severity="error"),

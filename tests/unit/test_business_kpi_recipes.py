@@ -283,7 +283,7 @@ def test_statistical_recipes_reject_missing_fixed_states_and_unknown_dimensions(
     with pytest.raises(ValueError, match="Positives"):
         instantiate_metric(recipe, config, "ZTest", {"variant": "ExperimentGroup"})
     with pytest.raises(ValidationError, match="dimension inputs"):
-        RecipeInput(role="product", label="Product", source="dimension", state_types=["count"])
+        RecipeInput(role="product", label="Product", source="dimension", state_types=("count",))
 
 
 def test_documented_recipe_tables_cover_the_library_once_with_business_examples():
@@ -368,4 +368,6 @@ if st.button("Prepare recipe"):
     if role == "product":
         assert request.tile_def["x"] == selected
     else:
-        assert model.validate_metric(request.metric_def).variant_column == selected
+        metric = model.validate_metric(request.metric_def)
+        assert isinstance(metric, model.ProportionTestMetric)
+        assert metric.variant_column == selected

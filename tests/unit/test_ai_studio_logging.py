@@ -16,8 +16,8 @@ from valuestream.ai.studio import (
     AIProviderFailureCategory,
     call_litellm,
 )
-from valuestream.ui.pages import ai_config_studio as ai_config_studio_page
-from valuestream.ui.pages import chat as chat_page
+from valuestream.ui.views import ai_config_studio as ai_config_studio_page
+from valuestream.ui.views import chat as chat_page
 
 
 @pytest.mark.unit
@@ -572,7 +572,7 @@ def test_malformed_sample_value_is_not_written_to_studio_logs(
 
         import streamlit as st  # noqa: PLC0415 - isolated AppTest source
 
-        from valuestream.ui.pages import ai_config_studio as page  # noqa: PLC0415
+        from valuestream.ui.views import ai_config_studio as page  # noqa: PLC0415
 
         st.session_state["ai_studio_workspace_sample_active"] = "data/malformed.csv"
         st.session_state["ai_studio_sample_rows"] = 1_000

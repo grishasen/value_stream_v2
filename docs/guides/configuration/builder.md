@@ -5,11 +5,56 @@ catalog. For a first hands-on walkthrough, see the
 [Builder tutorial](../../tutorials/builder.md); this page is the operating
 checklist.
 
-## Guided workflow
+## First report
+
+When the workspace has no report tiles, choose **Create first report** on
+**Home** or **Workspace Health**. The [four-step tutorial](../../tutorials/builder.md#create-a-first-report-in-four-steps)
+includes a small CSV with a known answer.
+
+1. **Connect data**. Choose a saved source or a file pattern relative to the
+   workspace `data/` folder. **Load sample** checks a bounded sample. Confirm
+   the suggested time field and date format for daily results or select
+   **No time column** for a summary. Saved sources retain their settings.
+2. **Choose a question**. Select a compatible saved metric or create a rate,
+   positive outcome count, event count or numeric total. Check the outcome
+   column and both value lists. They must be nonempty and disjoint. Only
+   classified events enter the denominator. Breakdowns are optional. Leave the
+   selection empty for an overall result. A new calculation gets a dedicated
+   processor, leaving shared rules intact.
+3. **Review the report**. Check the name, **Overview** page, card title and
+   calculation. Expand **Technical details** for the proposed definitions.
+   **Back** keeps your choices. **Save report** checks the catalog revision
+   and validates all writes together. A failed save restores every file.
+4. **Run and open**. Select **Run data** to process the source. The run uses
+   the normal Data Load engine and skips previously processed inputs when
+   the computation still matches. **Open report** takes you to the saved page
+   when matching aggregates are available. Reusing an up-to-date metric can
+   take you straight to the report.
+
+Choose **Full editor** for custom readers, transformations, chart types or
+page settings. Return to an unfinished setup from **Workspace Health**.
+**Discard setup** clears only that draft. After **Restore checkpoint**, load
+a fresh sample and review again. A changed sample returns you to the first
+step. A changed catalog requires restarting the draft.
+
+## Full editor
 
 The Builder presents one current task at a time. Its compact header shows
 **Step _x_ of 9**, the phase, and the task. Use **Back** and **Continue** for the
 guided order, or **Jump to step** when you already know where to work.
+Navigation never applies changes. **Back** and **Continue** keep their places
+when a draft becomes ready. **Apply to workspace** has a separate place in
+the header. The last step has no **Continue** button.
+
+On **Workspace Health**, choose the shortest route for your task.
+
+- Use **Create first report** for the four-step workflow. In an individual
+  editor, follow the suggested action to add a missing source, processor or
+  metric, then return to the original task.
+- **Find in catalog** searches by name or ID across sources, processors,
+  metrics, and report tiles. Selecting a result opens that object for editing.
+- **Unapplied changes** links to individual drafts. Choose a change to review
+  it, then use **Restore draft** if prompted.
 
 1. Start in **Workspace Health** and resolve catalog validation errors.
 2. Review or edit **Sources**, **Dimensions**, and **Processors**. Dimensions
@@ -23,17 +68,17 @@ guided order, or **Jump to step** when you already know where to work.
 5. Review the aggregate context available to Chat With Data in **Chat Review**.
 6. Update shared defaults and report appearance in **Settings**.
 7. Finish in **Export current workspace**, choose the next useful outcome, and
-   download catalog files when needed. The terminal header shows
-   **Workspace current** as a completion status, not as a disabled action.
+   download catalog files when needed. The header shows how many drafts are
+   excluded. **Workspace current** appears only for a valid catalog with no
+   pending drafts.
 
-Workspace Health does not edit YAML, so its primary action is **Continue**.
 The **Validation Sample** panel is available beside Catalog Health in both
 Workspace Health and Export whenever sources exist. Load or reload a bounded
 source sample there to validate transforms against observed physical fields;
 those field names remain active while you move between Builder steps. On an
-editable step, the top-right action becomes **Apply to workspace** only when the
-current draft is valid and differs from the persisted catalog. There is exactly
-one active Apply action for the object being edited.
+editable step, **Apply to workspace** is available only when the draft is valid
+and differs from the persisted catalog. For recipes, select **Review changes**
+first. Correct missing or invalid inputs using the guidance shown in the editor.
 
 Builder mirrors the current step to the URL as a stable `builder_step` value.
 Reloading a clean session therefore returns to the same step even when there is
@@ -53,6 +98,25 @@ result. If either the write or validation fails, every affected catalog file is
 restored to its exact prior contents. Applying configuration never ingests
 source data and never materializes aggregates.
 
+Builder checks the original source, processor, metric, workspace settings or
+chat guidance again under the write lock. This also covers changes from
+another tab, even if it edited a different field of the same object. Settings
+include the report theme. New IDs and processor rename targets must still
+be available when the write starts.
+
+If the saved object changed, open the comparison in the draft panel, for
+example **Compare saved metric and draft**. Copy the edits you want to keep,
+choose **Discard draft**, then review the current version and reapply your
+edits. If the change arrived during Apply, reload the catalog first. Chat
+Review exposes the local prompt for copying during a conflict. Copy it
+before closing the session because chat drafts never enter recovery files.
+
+For a recipe, return to **Metrics** or choose **Review Metrics · KPI recipe**
+in Workspace Health or Export. Builder restores the inputs, including a
+custom metric ID and placement choices. Select **Review changes** again to
+inspect the regenerated definitions. **Discard recipe draft** clears those
+inputs without changing applied metrics.
+
 Create drafts use the same recovery contract as maintenance drafts. For
 example, a recovered **Create Metric** draft is offered before the source and
 metric-kind selectors can replace its identity. When Apply is unavailable, the
@@ -61,17 +125,26 @@ available; the draft stays preserved until it is fixed, applied, or discarded.
 
 After a successful Apply, the Builder recommends one explicit next action:
 
-- **Run data** for source, processor, dimension, workspace-setting, or recipe
-  changes that require aggregate materialization.
-- **Open report** for metric, report, tile, or chat-guidance changes that can use
-  the current aggregates.
+- **Create processor** for a new source when there are no processors yet.
+- **Run data** when the change requires new aggregates or matching data is
+  unavailable. If coverage cannot be verified, check Data Load first.
+- **Open report** opens a page that uses the changed metric or tile and has
+  matching aggregate coverage. You can then change pages in the sidebar.
+- **Create report tile** starts a tile with the applied metric selected when
+  it has data but no report uses it yet.
 
 These handoffs preserve the Builder origin so the next page can report the
 authoring outcome. An unresolved Run data requirement remains the recommended
 outcome even if you apply a later report-only change. Starting a data run
-remains a separate user action.
+remains a separate user action. If Data Load opened in another tab, return
+to the original Builder tab and choose **Export current workspace**. Builder
+checks the latest run for each affected source against the current computation
+hash. A successful matching run clears that source from the reminder. Incomplete
+or failed runs stay pending. Once the runs match, Builder checks the selected
+report's aggregate coverage before offering **Open report**. If the run
+history is unavailable, check Data Load before starting another run.
 
-When a source Apply changes its aggregate computation contract, the same
+When a source with a processor changes its computation contract, the same
 post-Apply screen immediately shows **Data refresh required**, names the
 affected source, and offers **Run data**. You do not have to continue to Export
 to discover that requirement, and the Apply action still never starts the run.
@@ -82,6 +155,12 @@ Editable tables start genuinely empty when no rows exist; they do not create a
 placeholder configuration row. Add the first row deliberately. Exact YAML and
 generated expression trees remain available in collapsed **Technical details**
 sections, while the main editor leads with human labels and business meaning.
+
+Returning to **Settings**, **Chat Review**, or **Metrics** reloads the theme,
+agent prompt, or formula from the corresponding definition. Navigation alone
+does not clear these values. If you leave an unfinished **Expression YAML**
+edit, use **Restore draft** in the same session and correct the syntax before
+applying. Unparseable expression text stays out of recovery files.
 
 Section guidance explains the common path without surrounding every label with
 helper copy. Ambiguous, high-risk, or syntax-sensitive controls keep targeted
@@ -138,10 +217,14 @@ or calculated fields in the same editor used for existing sources.
 
 After the file settings are correct, optionally choose **Load sample**. Builder
 reads one bounded matching sample, keeps only its field names and types in the
-editor session, and populates Natural Key, Drop Columns, defaults, filters, and
+editor session, and populates Timestamp Column, Natural Key, Drop Columns, defaults, filters, and
 calculated-field selectors. The preview does not ingest data or write catalog
 configuration. Changing reader, root, pattern, or grouping marks the preview
-stale and asks you to reload it. Rename / Capitalize updates the displayed field
+stale and asks you to reload it. A failed reload clears the observed fields.
+Builder also stops using them for validation if the workspace or source changes
+or a sampled file disappears, changes size, or has a new modification time.
+Choose **Load sample** again after fixing the source.
+Rename / Capitalize updates the displayed field
 names without another file read.
 
 Enter a unique, reference-safe Source ID. The Builder rejects a duplicate ID
@@ -153,6 +236,10 @@ Apply inspects the current draft ID and reader settings, then evolves the
 observed physical columns through transforms in order. Calculated fields may
 therefore reference effective names such as `Channel` in the same create
 operation that enables `rename_capitalize` for a physical `pyChannel` column.
+
+**Timestamp Column** accepts an observed field or a typed name. The suggestion
+leaves the schema unchanged until you choose a value. Select a timestamp for
+time-based analysis. A summary can omit it.
 
 When the Timestamp Column is `OutcomeDate` or `OutcomeTime`, create mode adds
 the standard Pega preprocessing transforms to the generated source: it parses
@@ -196,18 +283,21 @@ provider, API credential, token, password, sample/upload, bytes, DataFrame, or
 raw-provider state that cannot be removed without making the draft incomplete
 are not checkpointed.
 
-On the next browser session or Streamlit start, choose **Restore checkpoint**
-or **Discard checkpoint**. Restore imports the safe registry only; each object
-still has to match its current baseline and pass the normal validation gate
+When several tabs have saved drafts, select a **Recovery copy** by step, UTC
+timestamp, and revision. Choose **Restore checkpoint** and open the relevant
+editor to **Restore draft**, or choose **Discard checkpoint** for that copy.
+Starting a new draft without selecting a copy leaves the existing copies
+available for a future session. Restore skips button actions, including those
+in older checkpoints. Each object must match its current baseline and pass validation
 before **Apply to workspace** becomes available. If the catalog hash changed,
 Builder shows **Reconciliation required** and never silently applies the older
 draft.
 
-Checkpoints expire after seven days. Expired or malformed files are removed on
-the next Builder visit. Applying or discarding the last recoverable draft also
-deletes the file. **Discard checkpoint** deletes it immediately; operators may
-also delete `meta/config_builder_checkpoint.json` while Builder is not running.
-Deleting a checkpoint never changes the applied YAML catalog.
+The newest copy uses `meta/config_builder_checkpoint.json`. Other tabs' copies
+use `meta/config_builder_checkpoint.<sha256>.json`. Applying or discarding the
+last recoverable draft in a tab removes only its own revision. Copies expire
+after seven days. Builder removes expired or malformed files on the next visit.
+Deleting a copy never changes the applied YAML catalog.
 
 ## Dimensions
 
@@ -295,10 +385,17 @@ the resulting workspace.
 
 ## Metrics
 
+When two metric choices share the same processor, label, and kind, the
+selector includes the metric ID in each matching label. Type that ID to
+select the right metric. The same labels appear in report filters and the
+tile editor. **Find in catalog** can search any metric by ID.
+
 Choose **Create Metric**, then **From Recipe Library** for a reviewed business
 definition or **From Scratch** for the direct editor. The recipe path asks you
 to bind a compatible processor, business fields, algorithms, or ordered funnel
-stages. Choose **Review changes** to inspect the exact processor, metric, and
+stages. With no existing pages, turn on **Add the recommended tile to a report**
+and enter a report name to create the first page. Leave it off for a metric
+only. Choose **Review changes** to inspect the exact processor, metric, and
 optional report patches. The one top action then applies the reviewed recipe.
 
 If a recipe adds aggregate state, the Apply outcome names the affected source
@@ -312,6 +409,16 @@ ID. This is the human-readable `display.label` used by report axes and
 selectors; leave it blank to fall back to a label derived from the Metric ID.
 Unit, number format, and favorable direction remain under **Report
 presentation**.
+
+Changing the label, description, or report presentation preserves the KPI
+recipe binding. Editing the calculation turns it into a custom metric.
+
+If Workspace Health reports an unknown processor, open **Metrics → Edit
+Existing Metric** and choose the entry marked **Repair**. Select a replacement
+for every affected metric. Check the validation messages for missing states
+or incompatible report outputs. **Apply to workspace** saves the replacements
+together once the catalog passes validation. The metric IDs, calculations,
+and report bindings stay in place.
 
 Use the following pattern for a new metric's **Description**. Fill in the parts
 that distinguish it from the other metrics in the catalog.
@@ -343,6 +450,13 @@ state and lets reports bind to it. Use **Create Metric** only for additional
 named percentiles or other derived interpretations of the same digest.
 
 ## Reports and tiles
+
+With no tiles, **Reports / Tiles** hides library filters. It can start with
+the newly installed or only metric, its recommended chart, an editable report
+name, **Overview** and a card title from the metric label. Choose a chart in
+the library or edit the proposal to start a draft. Once tiles exist, use
+**Filter by metric** to narrow the library and **Metric** to set the tile's
+calculation.
 
 Open **Reports / Tiles** and select a tile in the report library. Dashboard
 and page pickers show the title and ID. Dashboard titles that repeat across
@@ -466,6 +580,10 @@ Deletion always starts from the explicitly selected object and shows exact
   metric, you must separately choose to cascade those exact tiles before the
   final confirmation becomes available.
 
+Builder checks the reviewed catalog version under the write lock before
+deleting a source, processor, or metric. If the catalog changed, reopen the
+dialog and review the new dependency list before confirming again.
+
 Each confirmed deletion updates the affected catalog files and related
 `ai.yaml` descriptions in one rollback boundary, then validates the resulting
 workspace. Source, processor, metric, and tile cascades retain dashboard and
@@ -478,11 +596,11 @@ lifecycle when persisted files are eligible for removal.
 
 ## Exporting
 
-**Export current workspace** begins with the outcome handoff. Download buttons
-for sources, processors, metrics, and dashboards come before collapsed YAML
-previews so exporting does not require reading or copying embedded YAML. The
-downloads contain the already-applied workspace; unapplied session drafts are
-not included.
+**Export current workspace** offers a next action after an Apply. Downloads
+always contain the applied YAML files. If a draft should be included, use its
+**Review** button beside the downloads, apply the change in its editor, then
+return to Export. You can also download the applied version and keep editing
+later. Validation and collapsed YAML previews follow the download buttons.
 
 ## Related docs
 

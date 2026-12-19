@@ -6,13 +6,13 @@ import json
 from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
+import streamlit as st
 import yaml
 from jsonschema import Draft202012Validator
-from pydantic import TypeAdapter
 
+from tests.ui_fixtures import app_test
 from valuestream.charts.recipes import RECIPES as CHART_RECIPES
 from valuestream.config import model
 from valuestream.recipes import (
@@ -59,7 +59,7 @@ def test_contact_policy_recipe_binds_exact_frequency_response_states() -> None:
     recipe = _recipe("contact_policy.engagement_rate_by_impressions")
     readiness = recipe_readiness(recipe, processor)
 
-    assert recipe.title == "Engagement rate by number of impressions"
+    assert recipe.title == "Overall engagement rate by impression frequency"
     assert recipe.domain == "Contact policy"
     assert recipe.maturity == "reviewed"
     assert recipe.processor_kinds == ("frequency_response",)
@@ -86,6 +86,9 @@ def test_contact_policy_recipe_binds_exact_frequency_response_states() -> None:
         "den": {"op": "add", "args": [{"col": "Positives"}, {"col": "Negatives"}]},
     }
     assert metric["display"]["label"] == "Engagement rate"
+    assert "PriorPositive=false" in metric["description"]
+    assert "frequency caps" in metric["description"]
+    assert "100" in metric["description"]
     assert recipe.metric.display.unit == "percent"
     caveat = recipe.method.caveat.casefold()
     assert "exposurebucket" in caveat
@@ -139,10 +142,8 @@ def test_frequency_threshold_recipes_bind_canonical_counts_and_cap() -> None:
 @pytest.mark.unit
 def test_contact_policy_recipe_does_not_propose_generic_replacement_states() -> None:
     recipe = _recipe("contact_policy.engagement_rate_by_impressions")
-    processor = SimpleNamespace(
-        id="frequency",
-        kind="frequency_response",
-        states={"GenericCount": TypeAdapter(model.StateSpec).validate_python({"type": "count"})},
+    processor = _frequency_response_processor().model_copy(
+        update={"states": {"GenericCount": model.CountState(type="count")}}
     )
     readiness = recipe_readiness(recipe, processor)
 
@@ -202,6 +203,11 @@ def test_frequency_response_supports_aggregate_recipe_charts() -> None:
     tile = instantiate_tile(recipe, processor, recipe.default_metric_id, "frequency_curve")
     assert tile["chart"] == "line"
     assert tile["x"] == "ExposureBucket"
+    assert tile["title"] == recipe.title
+    assert "all customers" in tile["description"]
+    assert not tile.get("filters")
+    assert tile.get("scale_mode", "absolute") == "absolute"
+    assert tile["value_format"] == "percent"
 
 
 @pytest.mark.unit
@@ -242,7 +248,7 @@ def test_new_diagnostic_recipes_state_their_population_and_interpretation_limits
 @pytest.mark.unit
 def test_material_upward_exploration_requires_dedicated_relative_numeric_states() -> None:
     recipe = _recipe("decisioning.material_upward_exploration_rate")
-    states = {
+    states: dict[str, dict[str, object]] = {
         "Explore_Count": {"type": "count", "source_column": "ExplorationSq"},
         "MaterialExploredUp_Count": _material_upward_state(0.10),
     }
@@ -590,24 +596,14 @@ def test_exact_outcome_recipe_does_not_offer_arbitrary_count_states() -> None:
 
 @pytest.mark.unit
 def test_recipe_binding_ui_uses_field_and_algorithm_not_state_id() -> None:
-    from streamlit.testing.v1 import AppTest
 
     def app() -> None:
-        import streamlit as st
-
-        from valuestream.config import model as config_model
-        from valuestream.recipes import (
-            load_builtin_kpi_recipes as load_recipes,
-        )
-        from valuestream.recipes import (
-            recipe_readiness as resolve_readiness,
-        )
-        from valuestream.ui.recipe_library import _render_recipe_bindings
-
         recipe = next(
-            item for item in load_recipes().recipes if item.id == "audience.unique_entities"
+            item
+            for item in load_builtin_kpi_recipes().recipes
+            if item.id == "audience.unique_entities"
         )
-        processor = config_model.BinaryOutcomeProcessor.model_validate(
+        processor = model.BinaryOutcomeProcessor.model_validate(
             {
                 "id": "engagement",
                 "source": "events",
@@ -633,14 +629,14 @@ def test_recipe_binding_ui_uses_field_and_algorithm_not_state_id() -> None:
                 },
             }
         )
-        st.session_state["bindings"] = _render_recipe_bindings(
+        st.session_state["bindings"] = recipe_library._render_recipe_bindings(
             recipe,
             processor,
-            resolve_readiness(recipe, processor),
+            recipe_readiness(recipe, processor),
             key_prefix="recipe_test",
         )
 
-    at = AppTest.from_function(app).run()
+    at = app_test(app).run()
 
     assert not at.exception
     field = next(widget for widget in at.selectbox if widget.label == "Entity field")
@@ -668,17 +664,9 @@ def test_recipe_binding_ui_uses_field_and_algorithm_not_state_id() -> None:
 
 @pytest.mark.unit
 def test_recipe_library_requires_preview_before_returning_install_request() -> None:
-    from streamlit.testing.v1 import AppTest
 
     def app() -> None:
-        import streamlit as st
-
-        from valuestream.config import model as config_model
-        from valuestream.ui.recipe_library import (
-            render_recipe_library as render_library,
-        )
-
-        catalog = config_model.Catalog.model_validate(
+        catalog = model.Catalog.model_validate(
             {
                 "pipelines": {
                     "catalog_version": 2,
@@ -731,7 +719,7 @@ def test_recipe_library_requires_preview_before_returning_install_request() -> N
                 },
             }
         )
-        request = render_library(
+        request = recipe_library.render_recipe_library(
             catalog=catalog,
             key_prefix="preview_test",
             submit_label="Add recipe to catalog",
@@ -740,7 +728,7 @@ def test_recipe_library_requires_preview_before_returning_install_request() -> N
         if request is not None:
             st.session_state["installed_request"] = request
 
-    at = AppTest.from_function(app).run()
+    at = app_test(app).run()
 
     assert not at.exception
     assert "installed_request" not in at.session_state

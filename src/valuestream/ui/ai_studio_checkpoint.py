@@ -96,7 +96,9 @@ def checkpoint_path(workspace: str | Path) -> Path:
     return Path(workspace) / "meta" / CHECKPOINT_FILENAME
 
 
-def capture_safe_authoring_state(session_state: Mapping[str, Any]) -> tuple[dict[str, Any], bool]:
+def capture_safe_authoring_state(
+    session_state: Mapping[str, Any] | Mapping[str | int, Any],
+) -> tuple[dict[str, Any], bool]:
     """Capture only committed, allowlisted state and report whether sample reselect is required."""
 
     safe: dict[str, Any] = {}
@@ -140,7 +142,7 @@ def capture_safe_authoring_state(session_state: Mapping[str, Any]) -> tuple[dict
 def write_ai_studio_checkpoint(
     workspace: str | Path,
     *,
-    session_state: Mapping[str, Any],
+    session_state: Mapping[str, Any] | Mapping[str | int, Any],
     current_step: str,
     base_catalog_hash: str,
     now: dt.datetime | None = None,

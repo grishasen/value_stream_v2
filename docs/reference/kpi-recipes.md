@@ -14,6 +14,10 @@ The built-in library is stored in
 same browser and instantiation logic is used by Configuration Builder and AI
 Configuration Studio.
 
+Configuration Builder preserves an installed metric's `recipe` metadata when
+only `description` or `display` changes. Changing the calculation in the
+direct editor removes that binding.
+
 A recipe contains:
 
 | Field | Meaning |
@@ -86,6 +90,11 @@ Both authoring surfaces provide the same steps:
    Proposed states are identified as requiring a first run or backfill.
 6. Choose a unique metric ID.
 7. Optionally add the recommended tile to an existing dashboard page.
+   In Configuration Builder with no pages, turn on **Add the recommended
+   tile to a report** and enter **Report name**. The proposal includes a new
+   dashboard, its **Overview** page and the recommended tile. Leave the switch
+   off to install the metric without a report. A change to the name or
+   placement requires another review. Studio uses existing pages for placement.
 8. Select **Review changes** and inspect the exact generated
    `processors.yaml`, `metrics.yaml`, and `dashboards.yaml` patches.
 9. When a processor state is proposed, review the source, source fields,
@@ -98,10 +107,13 @@ recipe-authored display label. Choosing a custom metric ID derives the initial
 display label from that ID; the label can then be edited independently without
 renaming the metric.
 
-Configuration Builder writes any proposed processor state first, followed by
-the materialized metric and optional tile. All writes and post-write catalog
-validation run inside one rollback boundary: a write or validation failure
-restores every catalog file. After success, the Builder reloads the catalog,
+Configuration Builder preserves recipe input selections across step changes
+and in eligible recovery copies. A restored form requires **Review changes**
+again. A catalog change also invalidates the previous preview. The Builder
+writes the explicit metric first so generated processor defaults see the
+binding, then any proposed processor changes and optional tile. All writes
+and validation share a rollback boundary. A failure restores every catalog file.
+After success, the Builder reloads the catalog,
 switches to **Edit Existing Metric**, opens the new metric, and presents a
 direct Data Load handoff when the processor contract changed.
 
@@ -389,8 +401,7 @@ Randomised control arms must be excluded from all three.
 
 ### Contact Policy and Repeated Impressions
 
-Assess how the response to an action changes as the same customer sees it
-again, to decide after how many impressions it should stop being shown. The
+Compare engagement as the same customer sees an action repeatedly. The
 **engagement rate** is positive impressions divided by positive plus negative
 impressions, as in the engagement recipes. An **impression** is any record
 with one of the processor's configured positive or negative outcomes, at any
@@ -408,7 +419,7 @@ record for the same contact, so each contact counts once.
 
 | Business KPI | Explanation | Recipe ID | Required capability | Accuracy | Default report |
 |---|---|---|---|---|---|
-| Engagement rate by number of impressions | The share of impressions with a positive outcome after the 1st, 2nd, 3rd, ... impression of the same action to the same customer. **Example:** In the Web Hero placement, 1,000 fifth impressions to customers who have not clicked yet produce 12 clicks: a 1.2% engagement rate, against 1.6% on first impressions, so the action has lost a quarter of its response by the fifth impression. | `contact_policy.engagement_rate_by_impressions` | Exact `Positives` and `Negatives` states | Approximate fixed-window interpretation | Line |
+| Overall engagement rate by impression frequency | Share of classified impressions with a positive outcome at each impression number. Each impression has equal weight. **Example:** If 12 of 1,000 fifth impressions in Web Hero receive a click, CTR is 1.2%. Clicks from customers who already responded in the window count too. | `contact_policy.engagement_rate_by_impressions` | Exact `Positives` and `Negatives` states | Approximate fixed-window interpretation | Line |
 | Repeat impression share | The fraction of classified impressions at frequency 2 or higher. **Example:** If 800 of 1,000 impressions are in repeat buckets, the share is 80%. | `contact_policy.repeat_impression_share` | `Positives`, `Negatives`, and a terminal bucket above 1 | Approximate fixed-window interpretation | KPI card |
 | Historical frequency-cap cost | For a chosen cap `k`, the fraction of historical impressions above `k`; the query also returns `PositiveShareAboveThreshold`, the fraction of positive outcomes above `k`. **Example:** If 200 of 1,000 impressions and 5 of 50 positive outcomes occurred above cap 3, the two shares are 20% and 10%. | `contact_policy.historical_cap_cost` | `Positives`, `Negatives`, and `k < max_frequency` | Approximate fixed-window interpretation | Table |
 
@@ -430,12 +441,28 @@ group or filter by other stored dimensions, but cannot group or filter by the
 frequency column because that would remove buckets from the denominator.
 Both values describe observed data, not the outcomes a new cap would cause.
 
-Customers who already responded are shown the same action again more often,
-so an all-customer curve can rise with repeated impressions even when every
-customer responds less each time. Split or filter by `PriorPositive` before
-reading a decline as fatigue, and keep `Channel` and `Placement` apart, since
-their rates can differ tenfold. The curve is observational, not a causal
-estimate of wearout.
+#### Choosing the engagement chart
+
+- **What is the CTR on the fifth impression?** Use *Overall engagement rate
+  by impression frequency* to compare percentages across channels at a given
+  impression number. Include all classified impressions.
+- **Where might a frequency cap help?** Use *First-response engagement decay
+  by impression frequency*. Filter with `PriorPositive: false` and use
+  `scale_mode: index_100` with `value_format: number` for relative change.
+- **Why is overall CTR still high?** Compare both views when available.
+  Repeat responses can mask a decline in first responses. Show both views
+  for ambiguous questions about repeated impressions too.
+
+The recipe creates the overall view. A separate first-response view requires
+`PriorPositive` in the processor's group-by fields. A click on the current
+impression still counts. The filter selects the population. Indexing then
+sets the first displayed rate of each series to 100. For example, a decline
+from 1.6% to 1.2% gives an index of 75. A zero or missing baseline leaves
+the index undefined. The underlying query still returns rates.
+
+Keep channels and placements separate where available and check impression
+counts before suggesting a cap. Observed declines alone cannot establish
+that repeated impressions caused fatigue.
 
 ## Versioning and Governance
 

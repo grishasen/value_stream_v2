@@ -198,9 +198,9 @@ def _novelty_native(
     )
     interaction_counts = frame.drop_nulls(["interaction", "action"]).group_by("interaction").len()
     max_rec_length = interaction_counts.get_column("len").max()
-    if not max_rec_length:
+    if not isinstance(max_rec_length, int) or not max_rec_length:
         return 0.0
-    return _stable_float(total_self_info / (unique_users * int(max_rec_length)))
+    return _stable_float(total_self_info / (unique_users * max_rec_length))
 
 
 def _sample_window(

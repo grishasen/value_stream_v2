@@ -67,7 +67,7 @@ def generate_pega_dummy_data(config: PegaDummyGenerationConfig) -> PegaDummyGene
         target = config.output_dir / f"{config.file_prefix}_{day:%Y%m%d}.parquet"
         if target.exists() and not config.overwrite:
             raise FileExistsError(f"{target} already exists; pass overwrite=True to replace it")
-        _write_day(source, target, day, day_index, config, rng)
+        _write_day(source, target, day, day_index=day_index, config=config, rng=rng)
         files.append(target)
         total_rows += config.rows_per_day
 
@@ -171,6 +171,7 @@ def _write_day(
     source: pl.DataFrame,
     target: Path,
     day: dt.date,
+    *,
     day_index: int,
     config: PegaDummyGenerationConfig,
     rng: random.Random,

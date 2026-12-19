@@ -7,10 +7,12 @@ import datetime as dt
 import json
 from collections import Counter, OrderedDict
 from collections.abc import Mapping, MutableMapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
+from difflib import unified_diff
 from pathlib import Path
 from threading import RLock
-from typing import Any
+from typing import Any, Literal
+from urllib.parse import urlencode
 
 import plotly.graph_objects as go  # type: ignore[import-untyped]
 import polars as pl
@@ -27,6 +29,7 @@ from valuestream.ai.settings import (
 from valuestream.charts import render_chart
 from valuestream.config import canonical as config_canonical
 from valuestream.config import model
+from valuestream.config.loader import load
 from valuestream.config.validate import CatalogValidationResult, validate_catalog
 from valuestream.readers.discovery import discover
 from valuestream.readers.io import cleanup_temporaries, read
@@ -42,7 +45,14 @@ from valuestream.ui import (
     recipe_library,
 )
 from valuestream.ui.context import ValueStreamContext, catalog_counts, processors_for_source
-from valuestream.ui.data import query_tile
+from valuestream.ui.data import (
+    cached_metric_freshness,
+    freshness_grain_for_metric,
+    grain_for_tile,
+    query_tile,
+    tile_to_dict,
+)
+from valuestream.ui.freshness import latest_run
 from valuestream.ui.instrumentation import (
     AuthoringEvent,
     AuthoringOutcome,
@@ -168,7 +178,7 @@ BUILDER_STEP_DEFINITIONS = (
     BuilderStepDefinition(
         "Export current workspace",
         "Finish",
-        "Choose the next useful outcome, then download catalog files if needed.",
+        "Download the applied catalog or return to an unfinished change.",
     ),
 )
 BUILDER_STEPS = tuple(step.label for step in BUILDER_STEP_DEFINITIONS)
@@ -200,6 +210,7 @@ BUILDER_POST_APPLY_CLEANUP_KEY = "builder_post_apply_cleanup"
 BUILDER_SOURCE_INSPECTION_SCOPE_KEY = "builder_source_inspection_scope"
 VS_SOURCE_CREATE_TOKEN_KEY = "vs_source_create_token"
 VS_SOURCE_LAST_MODE_KEY = "vs_source_last_mode"
+BUILDER_CHECKPOINT_REVISION_KEY = "builder_checkpoint_revision"
 BUILDER_CHECKPOINT_CONTEXT_KEY = "builder_checkpoint_context"
 BUILDER_CHECKPOINT_LOADED_WORKSPACE_KEY = "builder_checkpoint_loaded_workspace"
 BUILDER_CHECKPOINT_PENDING_KEY = "builder_checkpoint_pending"
@@ -341,6 +352,14 @@ REPORT_LIBRARY_CHART_LABELS = builder.CHART_DISPLAY_LABELS
 def render(ctx: ValueStreamContext) -> None:
     """Render validation-first YAML catalog builders."""
     start_journey(st.session_state, workflow=AuthoringWorkflow.BUILDER)
+    with st.sidebar:
+        if st.button("Reload catalog", icon=":material/refresh:"):
+            st.rerun()
+
+    if _first_report_active():
+        st.space("medium")
+        _builder_steps(ctx)
+        return
     validation = _builder_catalog_validation(ctx)
     components.render_page_header(
         "Configuration Builder",
@@ -349,11 +368,6 @@ def render(ctx: ValueStreamContext) -> None:
         status_label="Catalog OK" if validation.ok else "Needs review",
     )
     _open_page_alert_region()
-    with st.sidebar:
-        if st.button("Reload catalog", icon=":material/refresh:"):
-            st.rerun()
-
-    _render_apply_notice()
     _render_immediate_config_warnings(ctx)
     with st.expander("How this workflow works", expanded=False, icon=":material/help:"):
         st.markdown(
@@ -369,7 +383,7 @@ def render(ctx: ValueStreamContext) -> None:
 
 
 def _initialize_builder_checkpoint(ctx: ValueStreamContext) -> None:
-    """Load one workspace checkpoint candidate without mutating live drafts."""
+    """Load the workspace's recovery copies without mutating live drafts."""
 
     workspace = str(Path(ctx.workspace).resolve())
     catalog_hash = config_canonical.catalog_config_hash(ctx.catalog)
@@ -378,11 +392,20 @@ def _initialize_builder_checkpoint(ctx: ValueStreamContext) -> None:
     if previous_workspace and previous_workspace != workspace:
         _persist_builder_checkpoint()
         _clear_report_editor_state()
+        for key in list(st.session_state):
+            if str(key).startswith((_RECIPE_PREFIX, "builder_chat_", "builder_settings_")):
+                st.session_state.pop(key, None)
+        st.session_state.pop(BUILDER_LAST_OUTCOME_KEY, None)
+        st.session_state.pop("builder_setup_return", None)
+        for key in list(st.session_state):
+            if str(key).startswith(("first_report_", "builder_first_report_")):
+                st.session_state.pop(key, None)
         st.session_state.pop(builder.BUILDER_DRAFTS_KEY, None)
         st.session_state.pop(BUILDER_CHECKPOINT_PENDING_KEY, None)
         st.session_state.pop(BUILDER_CHECKPOINT_BASE_HASH_KEY, None)
         st.session_state.pop(BUILDER_CHECKPOINT_RECONCILIATION_KEY, None)
         st.session_state.pop(BUILDER_CHECKPOINT_LOADED_WORKSPACE_KEY, None)
+        st.session_state.pop(BUILDER_CHECKPOINT_REVISION_KEY, None)
 
     st.session_state[BUILDER_CHECKPOINT_CONTEXT_KEY] = {
         "workspace": workspace,
@@ -410,26 +433,42 @@ def _initialize_builder_checkpoint(ctx: ValueStreamContext) -> None:
     if isinstance(registry, dict) and registry:
         return
 
-    result = builder_checkpoint.load_builder_checkpoint(
-        workspace,
-        current_catalog_hash=catalog_hash,
-        allowed_steps=BUILDER_STEPS,
-    )
-    if result.checkpoint is not None:
+    _load_recovery_candidates(workspace, catalog_hash)
+
+
+def _load_recovery_candidates(workspace: str, catalog_hash: str) -> None:
+    """Offer the valid recovery copies without blocking read-only workspaces."""
+    try:
+        results = builder_checkpoint.recovery_candidates(
+            workspace,
+            current_catalog_hash=catalog_hash,
+            allowed_steps=BUILDER_STEPS,
+        )
+    except OSError:
+        st.session_state[BUILDER_CHECKPOINT_NOTICE_KEY] = "Recovery copies could not be read."
+        return
+    candidates = []
+    for result in results:
         checkpoint = result.checkpoint
-        st.session_state[BUILDER_CHECKPOINT_PENDING_KEY] = {
-            "workspace": workspace,
-            "status": result.status,
-            "saved_at": checkpoint.saved_at,
-            "base_catalog_hash": checkpoint.base_catalog_hash,
-            "current_step": checkpoint.current_step,
-            "drafts": copy.deepcopy(checkpoint.drafts),
-        }
-    elif result.status == "expired":
+        if checkpoint is not None:
+            candidates.append(
+                {
+                    "workspace": workspace,
+                    "revision": result.revision,
+                    "status": result.status,
+                    "saved_at": checkpoint.saved_at,
+                    "base_catalog_hash": checkpoint.base_catalog_hash,
+                    "current_step": checkpoint.current_step,
+                    "drafts": checkpoint.drafts,
+                }
+            )
+    if candidates:
+        st.session_state[BUILDER_CHECKPOINT_PENDING_KEY] = candidates
+    elif any(result.status == "expired" for result in results):
         st.session_state[BUILDER_CHECKPOINT_NOTICE_KEY] = (
             "An expired Configuration Builder checkpoint was removed."
         )
-    elif result.status == "invalid":
+    elif any(result.status == "invalid" for result in results):
         st.session_state[BUILDER_CHECKPOINT_NOTICE_KEY] = (
             "An unreadable Configuration Builder checkpoint was removed."
         )
@@ -438,9 +477,17 @@ def _initialize_builder_checkpoint(ctx: ValueStreamContext) -> None:
 def _render_builder_checkpoint_recovery() -> None:
     """Offer an explicit restore/discard decision for a loaded checkpoint."""
 
-    pending = st.session_state.get(BUILDER_CHECKPOINT_PENDING_KEY)
-    if not isinstance(pending, Mapping):
+    candidates = st.session_state.get(BUILDER_CHECKPOINT_PENDING_KEY)
+    if not candidates:
         return
+    pending = candidates[0]
+    if len(candidates) > 1:
+        labels = [
+            f"{item['current_step']} · {item['saved_at']:%Y-%m-%d %H:%M:%S} UTC · {item['revision'][:8]}"
+            for item in candidates
+        ]
+        choice = st.selectbox("Recovery copy", range(len(labels)), format_func=labels.__getitem__)
+        pending = candidates[choice]
     drafts = pending.get("drafts")
     draft_count = len(drafts) if isinstance(drafts, Mapping) else 0
     reconciliation = pending.get("status") == "reconciliation"
@@ -468,12 +515,14 @@ def _render_builder_checkpoint_recovery() -> None:
             type="primary",
             width="stretch",
             on_click=_restore_builder_checkpoint,
+            args=(pending,),
         )
         discard_col.button(
             "Discard checkpoint",
             icon=":material/delete_sweep:",
             width="stretch",
             on_click=_discard_builder_checkpoint,
+            args=(pending,),
         )
 
 
@@ -495,26 +544,30 @@ def _render_builder_checkpoint_reconciliation() -> None:
     )
 
 
-def _restore_builder_checkpoint() -> None:
+def _restore_builder_checkpoint(pending: Mapping[str, Any]) -> None:
     """Restore only the safe registry; object widgets retain their baseline gate."""
 
-    pending = st.session_state.get(BUILDER_CHECKPOINT_PENDING_KEY)
     context = st.session_state.get(BUILDER_CHECKPOINT_CONTEXT_KEY)
-    if not isinstance(pending, Mapping) or not isinstance(context, Mapping):
+    if not isinstance(context, Mapping):
         return
-    if pending.get("workspace") != context.get("workspace"):
+    if pending.get("workspace") != context.get("workspace") or st.session_state.get(
+        builder.BUILDER_DRAFTS_KEY
+    ):
         return
     drafts = pending.get("drafts")
     base_hash = pending.get("base_catalog_hash")
     current_step = pending.get("current_step")
     if not isinstance(drafts, Mapping) or not isinstance(base_hash, str):
         return
+    st.session_state[BUILDER_CHECKPOINT_REVISION_KEY] = pending["revision"]
     st.session_state[builder.BUILDER_DRAFTS_KEY] = copy.deepcopy(dict(drafts))
     st.session_state["builder_saved_report_keys"] = [
         key for key in drafts if key.startswith("report:")
     ]
     st.session_state[BUILDER_CHECKPOINT_BASE_HASH_KEY] = base_hash
-    if current_step in BUILDER_STEPS:
+    if set(drafts) == {"first-report:setup"}:
+        _start_first_report()
+    elif current_step in BUILDER_STEPS:
         st.session_state["builder_step"] = current_step
         st.session_state["builder_step_jump"] = current_step
     if pending.get("status") == "reconciliation":
@@ -527,14 +580,18 @@ def _restore_builder_checkpoint() -> None:
     st.session_state.pop(BUILDER_CHECKPOINT_PENDING_KEY, None)
 
 
-def _discard_builder_checkpoint() -> None:
-    """Delete a pending checkpoint without importing it into the live session."""
-
-    context = st.session_state.get(BUILDER_CHECKPOINT_CONTEXT_KEY)
-    if isinstance(context, Mapping):
-        workspace = context.get("workspace")
-        if isinstance(workspace, str):
-            builder_checkpoint.discard_builder_checkpoint(workspace)
+def _discard_builder_checkpoint(pending: Mapping[str, Any]) -> None:
+    """Delete only the selected version, even if another tab has saved since."""
+    try:
+        builder_checkpoint.sync_session_checkpoint(
+            pending["workspace"], revision=pending["revision"], drafts={}
+        )
+    except (OSError, ValueError):
+        st.session_state[BUILDER_CHECKPOINT_NOTICE_KEY] = (
+            "The recovery copy could not be discarded."
+        )
+        return
+    st.session_state.pop(BUILDER_CHECKPOINT_LOADED_WORKSPACE_KEY, None)
     st.session_state.pop(BUILDER_CHECKPOINT_PENDING_KEY, None)
     st.session_state.pop(BUILDER_CHECKPOINT_BASE_HASH_KEY, None)
     st.session_state.pop(BUILDER_CHECKPOINT_RECONCILIATION_KEY, None)
@@ -550,26 +607,30 @@ def _persist_builder_checkpoint() -> None:
     current_hash = context.get("catalog_hash")
     if not isinstance(workspace, str) or not isinstance(current_hash, str):
         return
-    pending = st.session_state.get(BUILDER_CHECKPOINT_PENDING_KEY)
-    if isinstance(pending, Mapping) and pending.get("workspace") == workspace:
-        return
     registry = st.session_state.get(builder.BUILDER_DRAFTS_KEY)
+    if st.session_state.get(BUILDER_CHECKPOINT_PENDING_KEY):
+        if not registry:
+            return
+        # Starting a new draft leaves the offered recovery copies on disk.
+        st.session_state.pop(BUILDER_CHECKPOINT_PENDING_KEY, None)
     if not isinstance(registry, dict) or not registry:
-        builder_checkpoint.discard_builder_checkpoint(workspace)
         st.session_state.pop(BUILDER_CHECKPOINT_BASE_HASH_KEY, None)
         st.session_state.pop(BUILDER_CHECKPOINT_RECONCILIATION_KEY, None)
-        return
     base_hash = st.session_state.get(BUILDER_CHECKPOINT_BASE_HASH_KEY)
     if not isinstance(base_hash, str):
         base_hash = current_hash
-        st.session_state[BUILDER_CHECKPOINT_BASE_HASH_KEY] = base_hash
+        if registry:
+            st.session_state[BUILDER_CHECKPOINT_BASE_HASH_KEY] = base_hash
     current_step = str(st.session_state.get("builder_step", BUILDER_STEPS[0]))
     try:
-        builder_checkpoint.write_builder_checkpoint(
-            workspace,
-            drafts=registry,
-            current_step=current_step if current_step in BUILDER_STEPS else BUILDER_STEPS[0],
-            base_catalog_hash=base_hash,
+        st.session_state[BUILDER_CHECKPOINT_REVISION_KEY] = (
+            builder_checkpoint.sync_session_checkpoint(
+                workspace,
+                revision=st.session_state.get(BUILDER_CHECKPOINT_REVISION_KEY),
+                drafts=registry,
+                current_step=current_step if current_step in BUILDER_STEPS else BUILDER_STEPS[0],
+                base_catalog_hash=base_hash,
+            )
         )
     except (OSError, TypeError, ValueError):
         logger.exception("Failed to persist Configuration Builder checkpoint")
@@ -578,9 +639,59 @@ def _persist_builder_checkpoint() -> None:
         )
 
 
+def _first_report_active() -> bool:
+    return bool(st.session_state.get("builder_first_report_active")) or (
+        getattr(st, "query_params", {}).get(BUILDER_STEP_QUERY_PARAM) == "first-report"
+    )
+
+
+def _start_first_report() -> None:
+    st.session_state["builder_first_report_active"] = True
+    st.session_state.pop("builder_setup_return", None)
+
+
+def _focus_step(step: str) -> None:
+    """Move focus only on navigation. Leave inputs alone during ordinary reruns."""
+    previous = st.session_state.get("builder_visible_step")
+    st.session_state["builder_visible_step"] = step
+    if previous != step:
+        focus = st.components.v2.component(
+            "vs_builder_step_focus",
+            js="""
+            export default function() {
+              const frame = requestAnimationFrame(() => {
+                const heading = document.querySelector('.st-key-vs_step_heading h3');
+                if (!heading) return;
+                heading.tabIndex = -1;
+                heading.focus({preventScroll:true});
+                heading.closest('[data-testid="stMain"]')?.scrollTo({top:0,behavior:'instant'});
+              });
+              return () => cancelAnimationFrame(frame);
+            }
+            """,
+        )
+        focus(key=f"builder_focus_{step}")
+
+
+def _render_first_report(ctx: ValueStreamContext) -> None:
+    from valuestream.ui.views import first_report  # noqa: PLC0415
+
+    st.session_state["builder_first_report_active"] = True
+    if st.query_params.get(BUILDER_STEP_QUERY_PARAM) != "first-report":
+        st.query_params[BUILDER_STEP_QUERY_PARAM] = "first-report"
+    _render_builder_checkpoint_recovery()
+    _render_builder_checkpoint_notice()
+    first_report.render(ctx)
+
+
 def _builder_steps(ctx: ValueStreamContext) -> None:
+    _prune_observed_schemas(ctx)
     _initialize_builder_checkpoint(ctx)
     _consume_builder_post_apply_cleanup()
+    if _first_report_active():
+        _render_first_report(ctx)
+        return
+    _render_apply_notice(ctx)
     _render_builder_checkpoint_recovery()
     _render_builder_checkpoint_notice()
     _render_builder_checkpoint_reconciliation()
@@ -605,54 +716,36 @@ def _builder_steps(ctx: ValueStreamContext) -> None:
     index = steps.index(current_step)
     definition = BUILDER_STEP_BY_LABEL[current_step]
     with components.card():
-        task_col, controls_col = st.columns([0.58, 0.42], vertical_alignment="center")
-        with task_col:
+        task, jump = st.columns([0.60, 0.40], vertical_alignment="center")
+        with task:
             st.caption(f"Step {index + 1} of {len(steps)} · {definition.phase}")
-            st.write(f"### {definition.label}")
+            with st.container(key="vs_step_heading"):
+                st.subheader(definition.label, anchor=False)
+            _focus_step(current_step)
             st.caption(definition.task)
-        with controls_col:
-            # Bottom alignment levels the primary action with the Jump input
-            # itself rather than with the label + input block's midpoint.
-            jump_col, action_col = st.columns([0.52, 0.48], vertical_alignment="bottom")
-            with jump_col:
-                st.selectbox(
-                    "Jump to step",
-                    steps,
-                    key="builder_step_jump",
-                    on_change=_apply_builder_jump,
-                )
-            with action_col:
-                save_slot = st.empty()
-                # The active editor fills this placeholder after it computes
-                # its canonical dirty state. The initial write supports
-                # fragments.
-                save_slot.caption("")
-        st.progress((index + 1) / len(steps), text=f"{definition.phase} · {definition.label}")
-        registry = st.session_state.get(builder.BUILDER_DRAFTS_KEY, {})
-        pending_count = len(registry) if isinstance(registry, dict) else 0
-        if pending_count:
-            st.caption(
-                f"{pending_count} unapplied draft{'s' if pending_count != 1 else ''} preserved "
-                "while you move between steps."
+        with jump:
+            st.selectbox(
+                "Jump to step",
+                steps,
+                key="builder_step_jump",
+                on_change=_apply_builder_jump,
             )
-        back_col, task_nav_col = st.columns([0.2, 0.8], vertical_alignment="center")
-        back_col.button(
-            "Back",
-            icon=":material/arrow_back:",
-            disabled=index == 0,
-            width="stretch",
-            key="builder_back",
-            on_click=_set_builder_step,
-            args=(steps[max(index - 1, 0)],),
-        )
-        task_nav_col.caption("Go back or press Continue to follow the guided order.")
+        st.progress((index + 1) / len(steps))
+        navigation, action = st.columns([0.60, 0.40], vertical_alignment="center")
+        with navigation, st.container(horizontal=True, vertical_alignment="center"):
+            _render_step_navigation(current_step)
+        with action:
+            # Fragments update only the action slot. Navigation keeps its focus order.
+            save_slot = st.empty()
+            save_slot.caption("")
+    _render_setup_shortcut(ctx, current_step)
     draft_slot = st.empty()
     # Claim the cross-fragment draft region on the full app run. Some editor
     # modes return before rendering a draft, then populate it on a fragment
     # rerun after the user changes mode.
     draft_slot.caption("")
     handlers = {
-        "Workspace Health": lambda: _health(ctx, save_slot),
+        "Workspace Health": lambda: _health(ctx),
         "Sources": lambda: _source_builder(ctx, save_slot, draft_slot),
         "Processors": lambda: _processor_builder(ctx, save_slot, draft_slot),
         "Dimensions": lambda: _dimensions_builder(ctx, save_slot, draft_slot),
@@ -663,6 +756,29 @@ def _builder_steps(ctx: ValueStreamContext) -> None:
         "Export current workspace": lambda: _export_current_workspace(ctx, save_slot),
     }
     handlers[current_step]()
+
+
+def _render_step_navigation(step: str) -> None:
+    """Page-level controls stay mounted while individual editors rerun."""
+    steps = BUILDER_STEPS
+    index = steps.index(step)
+    st.button(
+        "Back",
+        icon=":material/arrow_back:",
+        disabled=index == 0,
+        key="builder_back",
+        on_click=_set_builder_step,
+        args=(steps[max(index - 1, 0)],),
+    )
+    if index + 1 < len(steps):
+        st.button(
+            "Continue",
+            icon=":material/arrow_forward:",
+            help=f"Go to {steps[index + 1]} without applying changes.",
+            key="builder_continue",
+            on_click=_set_builder_step,
+            args=(steps[index + 1],),
+        )
 
 
 def _builder_step_from_query_params() -> str | None:
@@ -692,6 +808,9 @@ def _sync_builder_step_query_param(step: str) -> None:
 
 def _set_builder_step(step: str) -> None:
     """Synchronize contextual Builder navigation before Streamlit reruns."""
+    if st.session_state.pop("builder_first_report_active", False):
+        _sync_builder_step_query_param(step)
+    st.session_state.pop("builder_setup_return", None)
     st.session_state["builder_step"] = step
     st.session_state["builder_step_jump"] = step
     _persist_builder_checkpoint()
@@ -701,16 +820,199 @@ def _apply_builder_jump() -> None:
     """Move to the selected outline step on the widget-triggered rerun."""
     selected = st.session_state.get("builder_step_jump")
     if selected in BUILDER_STEPS:
-        st.session_state["builder_step"] = selected
-        _persist_builder_checkpoint()
+        _set_builder_step(selected)
 
 
-def _next_builder_step() -> str | None:
-    current = st.session_state.get("builder_step", BUILDER_STEPS[0])
-    if current not in BUILDER_STEPS:
-        return BUILDER_STEPS[0]
-    index = BUILDER_STEPS.index(current)
-    return BUILDER_STEPS[index + 1] if index + 1 < len(BUILDER_STEPS) else None
+_EDITOR_STEPS = {
+    "source": "Sources",
+    "processor": "Processors",
+    "dimensions": "Dimensions",
+    "metric": "Metrics",
+    "recipe": "Metrics",
+    "first-report": "First report",
+    "report": "Reports / Tiles",
+    "report-delete": "Reports / Tiles",
+    "chat": "Chat Review",
+    "settings": "Settings",
+}
+
+
+def _open_catalog_target(  # noqa: PLR0912
+    catalog: model.Catalog, key: str, *, draft: bool = False
+) -> None:
+    """Select the object before its widgets mount. Never bypass draft validation."""
+    kind, _, target = key.partition(":")
+    if kind not in _EDITOR_STEPS:
+        return
+    if kind == "first-report":
+        _start_first_report()
+        return
+    state = st.session_state
+    if kind in {"source", "processor"}:
+        objects = catalog.pipelines.sources if kind == "source" else catalog.processors.processors
+        selected = next((item for item in objects if item.id == target), None)
+        if selected is not None:
+            state[f"builder_{kind}_select"] = selected
+        if kind == "source":
+            state["builder_source_mode"] = SOURCE_ACTION_EDIT if selected else SOURCE_ACTION_CREATE
+        else:
+            state["builder_processor_mode"] = (
+                "Edit Existing Processor" if selected else "Create New Processor"
+            )
+    elif kind in {"recipe", "metric"}:
+        creating = kind == "recipe" or target.startswith("new:")
+        state["builder_metric_mode"] = METRIC_ACTION_CREATE if creating else METRIC_ACTION_EDIT
+        if creating:
+            state["builder_metric_creation_method"] = (
+                METRIC_CREATE_LIBRARY if kind == "recipe" else METRIC_CREATE_SCRATCH
+            )
+            state["builder_requested_creation_draft"] = key
+        else:
+            if target == "repair:processors":
+                available = {proc.id for proc in catalog.processors.processors}
+                target = next(
+                    (
+                        name
+                        for name, metric in catalog.metrics.metrics.items()
+                        if metric.processor not in available
+                    ),
+                    "",
+                )
+            state[METRIC_EDIT_SELECTOR_KEY] = target
+            state["builder_metric_selected_id"] = target
+            _mark_metric_edit_sync("metric")
+    elif kind == "report" and draft:
+        _open_saved_report(key)
+    elif kind in {"report", "report-delete"}:
+        state.pop("builder_saved_report_keys", None)
+        for field in (
+            "builder_tile_search",
+            "builder_metric_filter",
+            "builder_chart_filter",
+            "builder_report_library_purpose",
+        ):
+            state.pop(field, None)
+        state["builder_tile_selection_override"] = target
+    _set_builder_step(_EDITOR_STEPS[kind])
+
+
+def _open_catalog_search_result(catalog: model.Catalog) -> None:
+    selected = st.session_state.pop("builder_catalog_lookup", None)
+    if selected:
+        _open_catalog_target(catalog, selected)
+
+
+def _render_catalog_search(ctx: ValueStreamContext) -> None:
+    catalog = ctx.catalog
+    options = {
+        f"source:{source.id}": f"Source · {_source_choice_label_edit(source)}"
+        for source in catalog.pipelines.sources
+    }
+    options.update(
+        {
+            f"processor:{proc.id}": f"Processor · {_processor_choice_label_edit(proc)}"
+            for proc in catalog.processors.processors
+        }
+    )
+    options.update(
+        {
+            f"metric:{name}": f"Metric · {_metric_choice_label(catalog, name)} · {name}"
+            for name in catalog.metrics.metrics
+        }
+    )
+    for dashboard in catalog.dashboards.dashboards:
+        for page in dashboard.pages:
+            for tile in page.tiles:
+                path = f"{dashboard.id}/{page.id}/{tile.id}"
+                options[f"report:{path}"] = (
+                    f"Report · {dashboard.title} / {page.title} / {tile.title} · {path}"
+                )
+    if options:
+        st.selectbox(
+            "Find in catalog",
+            list(options),
+            index=None,
+            format_func=options.__getitem__,
+            placeholder="Source, processor, metric or report title or ID",
+            key="builder_catalog_lookup",
+            on_change=_open_catalog_search_result,
+            args=(catalog,),
+        )
+
+
+def _render_draft_links(ctx: ValueStreamContext) -> None:
+    registry = st.session_state.get(builder.BUILDER_DRAFTS_KEY, {})
+    if not registry:
+        return
+    st.write("#### Unapplied changes")
+    for key, entry in registry.items():
+        kind, _, target = key.partition(":")
+        if kind not in _EDITOR_STEPS:
+            continue
+        payload = entry.get("draft_payload")
+        if (target == "new" or target.startswith("new:")) and isinstance(payload, Mapping):
+            tile = payload.get("tile")
+            title = tile.get("title") if isinstance(tile, Mapping) else None
+            target = str(payload.get("name") or payload.get("id") or title or target)
+        if kind == "recipe":
+            target = "KPI recipe"
+        if kind == "report-delete":
+            target = f"Remove {target}"
+        st.button(
+            f"Review {_EDITOR_STEPS[kind]} · {target}",
+            key=f"builder_review_draft_{key}",
+            icon=":material/edit_note:",
+            on_click=_open_catalog_target,
+            args=(ctx.catalog, key),
+            kwargs={"draft": True},
+        )
+
+
+def _setup_step(step: str, destination: str) -> None:
+    _set_builder_step(step)
+    st.session_state["builder_setup_return"] = destination
+    if step == "Sources":
+        st.session_state["builder_source_mode"] = SOURCE_ACTION_CREATE
+    elif step == "Processors":
+        st.session_state["builder_processor_mode"] = "Create New Processor"
+    elif step == "Metrics":
+        st.session_state["builder_metric_mode"] = METRIC_ACTION_CREATE
+
+
+def _render_setup_shortcut(ctx: ValueStreamContext, current: str) -> None:
+    """Offer the first missing prerequisite, retaining the original destination."""
+    catalog = ctx.catalog
+    destination = st.session_state.get("builder_setup_return", current)
+    if current == "Workspace Health" and not any(
+        page.tiles for board in catalog.dashboards.dashboards for page in board.pages
+    ):
+        st.button(
+            "Create first report",
+            type="primary",
+            on_click=_start_first_report,
+            icon=":material/add_chart:",
+        )
+        return
+    if destination not in {"Processors", "Dimensions", "Metrics", "Reports / Tiles"}:
+        return
+    if not catalog.pipelines.sources:
+        step, label = "Sources", "Create source"
+    elif destination in {"Metrics", "Reports / Tiles"} and not catalog.processors.processors:
+        step, label = "Processors", "Create processor"
+    elif destination == "Reports / Tiles" and not catalog.metrics.metrics:
+        step, label = "Metrics", "Create metric"
+    else:
+        step, label = destination, f"Return to {destination}"
+    if current == step:
+        if current == destination:
+            st.session_state.pop("builder_setup_return", None)
+        else:
+            st.caption(f"Apply this change to continue to {destination}.")
+        return
+    if step == destination:
+        st.button(label, on_click=_set_builder_step, args=(step,), icon=":material/arrow_forward:")
+    else:
+        st.button(label, on_click=_setup_step, args=(step, destination), icon=":material/add:")
 
 
 def _builder_primary_action_key() -> str:
@@ -718,32 +1020,6 @@ def _builder_primary_action_key() -> str:
 
     step = str(st.session_state.get("builder_step", "step"))
     return f"builder_primary_{builder.widget_key_fragment(step)}"
-
-
-def _render_continue_primary(save_slot: Any) -> None:
-    """Render the current step's primary Continue action."""
-    next_step = _next_builder_step()
-    # Writing into the placeholder replaces its content atomically; an explicit
-    # empty() first paints an intermediate frame with no button, which swallows
-    # clicks that land during a fragment rerun.
-    clicked = save_slot.button(
-        "Continue",
-        type="primary",
-        icon=":material/arrow_forward:",
-        disabled=next_step is None,
-        width="stretch",
-        key=_builder_primary_action_key(),
-    )
-    if clicked and next_step is not None:
-        # Most editors render this action from inside a fragment. An on_click
-        # callback would advance session state but only rerun the fragment, so
-        # the page would never move; escalate to a full-app rerun instead.
-        # Only the plain step key may change here: the Jump widget key is
-        # already instantiated for this run, and _builder_steps re-syncs it
-        # before the widget is created on the next run.
-        st.session_state["builder_step"] = next_step
-        _persist_builder_checkpoint()
-        st.rerun(scope="app")
 
 
 class _ApplyActionSlot:
@@ -757,6 +1033,11 @@ class _ApplyActionSlot:
 
     def button(self, label: str, *args: Any, **kwargs: Any) -> Any:
         del label
+        if kwargs.get("disabled"):
+            self._slot.caption(
+                "Choose the recipe inputs, then select Review changes to enable Apply."
+            )
+            return False
         kwargs["icon"] = ":material/publish:"
         kwargs["width"] = "stretch"
         return self._slot.button("Apply to workspace", *args, **kwargs)
@@ -774,6 +1055,14 @@ def _claim_fragment_action_slots(save_slot: Any, draft_slot: Any) -> None:
     _claim_page_alert_region()
 
 
+def _opened_form_hash(widget: str, baseline: Any) -> str:
+    """Keep the original version as long as this editor's input remains mounted."""
+    key = f"{widget}_opened_hash"
+    if widget not in st.session_state or key not in st.session_state:
+        st.session_state[key] = config_canonical.config_hash(baseline)
+    return str(st.session_state[key])
+
+
 def _render_editor_primary_action(
     *,
     save_slot: Any,
@@ -784,13 +1073,32 @@ def _render_editor_primary_action(
     help_text: str,
     preserve_widget_keys: tuple[str, ...] = (),
     invalid_reason: str | None = None,
-    allow_continue_when_invalid: bool = False,
+    hide_invalid_apply: bool = False,
+    opened_hash: str | None = None,
 ) -> bool:
     """Render one canonical draft status and the single active apply action."""
     registered = builder.registered_builder_draft(st.session_state, status.key)
     draft_slot.empty()
-    if not status.dirty:
-        _render_continue_primary(save_slot)
+    # A full rerun may refresh the catalog while widgets retain an older proposal.
+    original_hash = registered.get("baseline_hash") if registered else opened_hash
+    stale_form = (
+        opened_hash is not None
+        and original_hash is not None
+        and original_hash != status.baseline_hash
+    )
+    if status.dirty and (not stale_form or not registered):
+        # Another author may have written between opening the form and the first edit.
+        proposal = status
+        if stale_form and original_hash is not None:
+            proposal = replace(status, baseline_hash=original_hash)
+        builder.update_builder_draft_registry(
+            st.session_state, proposal, widget_prefixes=widget_prefixes
+        )
+        _persist_builder_checkpoint()
+        if stale_form:
+            registered = builder.registered_builder_draft(st.session_state, status.key)
+    if not status.dirty or stale_form:
+        save_slot.empty()
         if registered is not None:
             _render_registered_draft(
                 draft_slot=draft_slot,
@@ -801,18 +1109,12 @@ def _render_editor_primary_action(
             )
         return False
 
-    builder.update_builder_draft_registry(
-        st.session_state,
-        status,
-        widget_prefixes=widget_prefixes,
-    )
-    _persist_builder_checkpoint()
     if valid:
         _record_builder_valid_proposal()
     restored = st.session_state.pop("builder_restored_draft_key", None) == status.key
 
     with draft_slot.container(border=True):
-        message_col, discard_col = st.columns([0.8, 0.2], vertical_alignment="center")
+        message_col, discard_col = st.columns([0.71, 0.29], vertical_alignment="center")
         with message_col:
             st.write(f"**Editing draft · revision `{status.revision}`**")
             st.caption(
@@ -832,8 +1134,8 @@ def _render_editor_primary_action(
             args=(status.key, widget_prefixes, preserve_widget_keys),
         )
 
-    if not valid and allow_continue_when_invalid:
-        _render_continue_primary(save_slot)
+    if not valid and hide_invalid_apply:
+        save_slot.empty()
         return False
 
     apply_requested = save_slot.button(
@@ -851,7 +1153,7 @@ def _render_editor_primary_action(
     )
     if apply_requested:
         _record_builder_reviewed()
-    return apply_requested
+    return bool(apply_requested)
 
 
 def _render_registered_draft(
@@ -877,7 +1179,7 @@ def _render_registered_draft(
     can_restore = same_baseline and isinstance(widget_state, Mapping) and bool(widget_state)
     with draft_slot.container(border=True):
         message_col, restore_col, discard_col = st.columns(
-            [0.62, 0.19, 0.19], vertical_alignment="center"
+            [0.46, 0.27, 0.27], vertical_alignment="center"
         )
         with message_col:
             st.write(f"**Unapplied draft available · revision `{revision}`**")
@@ -886,6 +1188,18 @@ def _render_registered_draft(
                 if same_baseline
                 else "The persisted object changed after this draft was stored. Discard it to continue."
             )
+        if not same_baseline:
+            kind = status.key.partition(":")[0]
+            with st.expander(f"Compare saved {kind} and draft"):
+                if kind == "chat":
+                    st.caption("Copy your local guidance before discarding the draft.")
+                    st.code(registered["draft_payload"]["agent_prompt"], language="text")
+                saved = yaml.safe_dump(status.baseline_payload, allow_unicode=True)
+                draft = yaml.safe_dump(registered.get("draft_payload"), allow_unicode=True)
+                changes = unified_diff(
+                    saved.splitlines(), draft.splitlines(), "Saved", "Draft", lineterm=""
+                )
+                st.code("\n".join(changes), language="diff")
         restore_col.button(
             "Restore draft",
             icon=":material/restore:",
@@ -930,7 +1244,11 @@ def _offer_unfinished_metric_draft(draft_slot: Any) -> None:
 
     raw_registry = st.session_state.get(builder.BUILDER_DRAFTS_KEY)
     registry = raw_registry if isinstance(raw_registry, Mapping) else {}
-    key = next((str(k) for k in registry if str(k).startswith("metric:new:")), None)
+    key = st.session_state.pop("builder_requested_creation_draft", None)
+    if key == _RECIPE_DRAFT:
+        return
+    if key not in registry:
+        key = next((str(k) for k in registry if str(k).startswith("metric:new:")), None)
     if key is None:
         return
     registered = builder.registered_builder_draft(st.session_state, key)
@@ -941,7 +1259,7 @@ def _offer_unfinished_metric_draft(draft_slot: Any) -> None:
     revision = str(registered.get("revision", "saved") or "saved")
     with draft_slot.container(border=True):
         message_col, restore_col, discard_col = st.columns(
-            [0.62, 0.19, 0.19], vertical_alignment="center"
+            [0.46, 0.27, 0.27], vertical_alignment="center"
         )
         with message_col:
             st.write(f"**Unapplied metric draft available · revision `{revision}`**")
@@ -1061,7 +1379,8 @@ def _complete_builder_apply(
         source_ids=source_ids,
         requires_data_run=requires_data_run,
     )
-    _store_builder_apply_outcome(outcome)
+    tile_path = (state_updates or {}).get("builder_tile_selection_override")
+    _store_builder_apply_outcome(outcome, tile_path=tile_path if scope == "report" else None)
     _record_builder_applied(outcome)
     raw = st.session_state.get(builder.BUILDER_DRAFTS_KEY)
     registry = dict(raw) if isinstance(raw, dict) else {}
@@ -1143,11 +1462,21 @@ def _record_builder_applied(outcome: builder.BuilderApplyOutcome) -> None:
     )
 
 
-def _store_builder_apply_outcome(outcome: builder.BuilderApplyOutcome) -> None:
+def _store_builder_apply_outcome(
+    outcome: builder.BuilderApplyOutcome,
+    *,
+    metric_id: str | None = None,
+    tile_path: str | None = None,
+) -> None:
     """Keep an unresolved data-refresh requirement ahead of later report-only work."""
     previous = st.session_state.get(BUILDER_LAST_OUTCOME_KEY)
     if isinstance(previous, Mapping) and previous.get("action") == "run_data":
         if not outcome.requires_data_run:
+            # Keep the new destination even when an earlier computation is pending.
+            saved = dict(previous)
+            if tile_path or metric_id:
+                saved.update(metric_id=metric_id, tile_path=tile_path)
+            st.session_state[BUILDER_LAST_OUTCOME_KEY] = saved
             return
         previous_sources = previous.get("source_ids")
         previous_source_ids = previous_sources if isinstance(previous_sources, list | tuple) else ()
@@ -1160,16 +1489,21 @@ def _store_builder_apply_outcome(outcome: builder.BuilderApplyOutcome) -> None:
             source_ids=source_ids,
             requires_data_run=True,
         )
-    st.session_state[BUILDER_LAST_OUTCOME_KEY] = asdict(outcome)
+    saved = asdict(outcome)
+    if metric_id:
+        saved["metric_id"] = metric_id
+    if tile_path:
+        saved["tile_path"] = tile_path
+    st.session_state[BUILDER_LAST_OUTCOME_KEY] = saved
 
 
-def _render_apply_notice() -> None:
+def _render_apply_notice(ctx: ValueStreamContext | None = None) -> None:
     notice = st.session_state.pop("builder_apply_notice", None)
     if notice:
         st.success(str(notice), icon=":material/check_circle:")
         outcome = st.session_state.get(BUILDER_LAST_OUTCOME_KEY)
-        if isinstance(outcome, Mapping) and outcome.get("action") == "run_data":
-            _render_outcome_handoff()
+        if isinstance(outcome, Mapping):
+            _render_outcome_handoff(ctx)
 
 
 def _technical_yaml(label: str, text: str) -> None:
@@ -1215,33 +1549,141 @@ def _render_metric_review(metric_name: str, metric_def: Mapping[str, Any]) -> No
     )
 
 
-def _render_outcome_handoff() -> None:
-    """Render the next valuable action after the most recent apply."""
+def _report_destination(
+    ctx: ValueStreamContext, outcome: Mapping[str, Any]
+) -> tuple[str, str] | None:
+    """Resolve the first matching page with aggregate coverage for the changed object."""
+    metric_id = outcome.get("metric_id")
+    tile_path = outcome.get("tile_path")
+    checked: set[tuple[str, str]] = set()
+    for dashboard in ctx.catalog.dashboards.dashboards:
+        for page in dashboard.pages:
+            for tile in page.tiles:
+                if metric_id and tile.metric != metric_id:
+                    continue
+                if tile_path and f"{dashboard.id}/{page.id}/{tile.id}" != tile_path:
+                    continue
+                metric = ctx.catalog.metrics.metrics.get(tile.metric)
+                if metric is None:
+                    continue
+                grain = freshness_grain_for_metric(metric, grain_for_tile(tile_to_dict(tile)))
+                # Coverage is shared by metrics on the same processor and grain.
+                pair = (metric.processor, grain)
+                if pair in checked:
+                    continue
+                checked.add(pair)
+                fresh = cached_metric_freshness(
+                    ctx.workspace, ctx.catalog, tile.metric, grain=grain
+                )
+                if fresh.latest_period:
+                    params = urlencode(
+                        {"from": "builder", "dashboard": dashboard.id, "page": page.id}
+                    )
+                    return page.title, f"/reports?{params}"
+    return None
+
+
+def _start_report_for_metric(metric_id: str | None) -> None:
+    st.session_state.pop("builder_saved_report_keys", None)
+    _start_new_tile_editor(st.session_state)
+    if metric_id:
+        st.session_state["builder_tile_seed"] = (None, None, {"metric": metric_id})
+    st.session_state["builder_tile_selection_override"] = NEW_TILE_KEY
+    _set_builder_step("Reports / Tiles")
+
+
+def _refresh_outstanding_sources(
+    ctx: ValueStreamContext, outcome: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Reconcile a prior Apply with successful runs, including runs from another tab."""
+    sources = set(outcome.get("source_ids") or ())
+    if not sources:
+        return dict(outcome)
+    remaining = []
+    for source in ctx.catalog.pipelines.sources:
+        if source.id not in sources:
+            continue
+        run = latest_run(ctx.workspace, source_id=source.id)
+        expected = config_canonical.source_computation_hash(ctx.catalog, source.id)
+        if run.get("status") != "ok" or run.get("config_hash") != expected:
+            remaining.append(source.id)
+    updated = builder.builder_apply_outcome(
+        str(outcome["label"]), source_ids=remaining, requires_data_run=bool(remaining)
+    )
+    return {**outcome, **asdict(updated)}
+
+
+def _render_outcome_handoff(ctx: ValueStreamContext | None = None) -> None:
+    """Recommend a concrete report only if its current aggregates are available."""
     raw = st.session_state.get(BUILDER_LAST_OUTCOME_KEY)
     if not isinstance(raw, Mapping):
-        st.info("Apply a configuration change to receive a report or data-refresh recommendation.")
         return
-    label = str(raw.get("label", "Configuration") or "Configuration")
-    action = str(raw.get("action", "open_report") or "open_report")
-    message = str(raw.get("message", "") or "")
-    if action == "run_data":
-        st.warning(f"**Data refresh required · {label}**\n\n{message}")
-        st.link_button(
-            "Run data",
-            "/data_load?from=builder",
-            icon=":material/database_upload:",
-            type="primary",
-            width="stretch",
-        )
+    if raw.get("action") == "run_data" and ctx is not None:
+        if not ctx.catalog.processors.processors:
+            if not st.session_state.get("builder_setup_return"):
+                st.button(
+                    "Create processor",
+                    on_click=_setup_step,
+                    args=("Processors", "Processors"),
+                    key="builder_after_source_add_processor",
+                    type="primary",
+                )
+            return
+        try:
+            raw = _refresh_outstanding_sources(ctx, raw)
+            st.session_state[BUILDER_LAST_OUTCOME_KEY] = raw
+        except Exception:
+            logger.exception("Could not verify the latest source runs")
+            st.warning(
+                "Could not verify the latest runs. Check Data Load before starting another run."
+            )
+            st.link_button(
+                "Check Data Load", "/data_load?from=builder", icon=":material/database_upload:"
+            )
+            return
+    if raw.get("action") == "run_data":
+        st.warning(f"**Data refresh required · {raw['label']}**\n\n{raw['message']}")
+    elif ctx is not None:
+        try:
+            target = _report_destination(ctx, raw)
+            if target:
+                title, url = target
+                st.link_button("Open report", url, help=title, icon=":material/area_chart:")
+                return
+            metric_id = raw.get("metric_id")
+            referenced = any(
+                not metric_id or tile.metric == metric_id
+                for dashboard in ctx.catalog.dashboards.dashboards
+                for page in dashboard.pages
+                for tile in page.tiles
+            )
+            if not referenced:
+                metric = ctx.catalog.metrics.metrics.get(str(metric_id))
+                proc = next(
+                    (
+                        p
+                        for p in ctx.catalog.processors.processors
+                        if metric and p.id == metric.processor
+                    ),
+                    None,
+                )
+                if (
+                    not proc
+                    or cached_metric_freshness(
+                        ctx.workspace, ctx.catalog, str(metric_id), grain=proc.time.grain
+                    ).latest_period
+                ):
+                    st.button(
+                        "Create report tile", on_click=_start_report_for_metric, args=(metric_id,)
+                    )
+                    return
+            st.caption("No matching aggregates yet. Load data before opening the report.")
+        except Exception:
+            logger.exception("Could not check report coverage after Apply")
+            st.caption("Could not verify report data. Check Data Load.")
+    else:
         return
-    st.success(f"**Report ready · {label}**\n\n{message}")
-    st.link_button(
-        "Open report",
-        "/reports?from=builder",
-        icon=":material/area_chart:",
-        type="primary",
-        width="stretch",
-    )
+    st.link_button("Run data", "/data_load?from=builder", icon=":material/database_upload:")
 
 
 def _report_inventory_tab(catalog: model.Catalog) -> None:
@@ -1335,8 +1777,9 @@ def _funnel_stage_warnings(catalog: model.Catalog) -> list[str]:
     return warnings
 
 
-def _health(ctx: ValueStreamContext, save_slot: Any) -> None:
-    _render_continue_primary(save_slot)
+def _health(ctx: ValueStreamContext) -> None:
+    _render_catalog_search(ctx)
+    _render_draft_links(ctx)
     _begin_source_inspection_scope()
     _render_validation_sample_panel(ctx)
     validation = _builder_catalog_validation(ctx)
@@ -1363,6 +1806,7 @@ def _health(ctx: ValueStreamContext, save_slot: Any) -> None:
 def _builder_catalog_validation(ctx: ValueStreamContext) -> CatalogValidationResult:
     """Validate against physical columns observed from samples in this session."""
 
+    _prune_observed_schemas(ctx)
     observed = _observed_source_columns()
     if not observed:
         return ctx.validation
@@ -1427,6 +1871,7 @@ def render_validation_sample_panel(ctx: ValueStreamContext) -> CatalogValidation
     """Render sample controls and return validation with any observed schemas."""
 
     _begin_source_inspection_scope()
+    _prune_observed_schemas(ctx)
     _render_validation_sample_panel(ctx)
     return catalog_validation_with_observed_sources(ctx)
 
@@ -1576,12 +2021,13 @@ def _render_filter_rows_editor(
     filter_frame: Any,
     field_options: list[str],
     *,
-    value_width: str = "large",
+    value_width: Literal["medium", "large"] = "large",
 ) -> None:
     if getattr(filter_frame, "is_empty", lambda: False)():
         st.info("No filters yet — add a row below when the source needs one.")
+    pinned_filters: pl.DataFrame = components.pinned_editor_input(editor_key, filter_frame)
     edited_filters = st.data_editor(
-        components.pinned_editor_input(editor_key, filter_frame),
+        pinned_filters,
         num_rows="dynamic",
         hide_index=True,
         width="stretch",
@@ -1877,14 +2323,8 @@ def _render_focused_calculated_expression_editor(  # noqa: PLR0912, PLR0915
             width="stretch",
             key=f"{editor_key}_expression_apply_{active_index}",
             on_click=_apply_calculated_expression_draft,
-            args=(
-                calc_key,
-                editor_key,
-                active_row_index,
-                draft_key,
-                input_key,
-                notice_key,
-            ),
+            args=(calc_key, editor_key, active_row_index),
+            kwargs={"draft_key": draft_key, "input_key": input_key, "notice_key": notice_key},
         )
     return active_row_index
 
@@ -1928,6 +2368,7 @@ def _apply_calculated_expression_draft(
     calc_key: str,
     editor_key: str,
     row_index: int,
+    *,
     draft_key: str,
     input_key: str,
     notice_key: str,
@@ -2113,7 +2554,8 @@ def _render_visual_case_builder(
             icon=":material/magic_button:",
             key=f"{base}_generate",
             on_click=_generate_visual_case_expression,
-            args=(base, branch_count, boolean_only, draft_key, input_key, notice_key),
+            args=(base, branch_count, boolean_only),
+            kwargs={"draft_key": draft_key, "input_key": input_key, "notice_key": notice_key},
         )
 
 
@@ -2234,6 +2676,7 @@ def _generate_visual_case_expression(
     base: str,
     branch_count: int,
     boolean_only: bool,
+    *,
     draft_key: str,
     input_key: str,
     notice_key: str,
@@ -2501,7 +2944,9 @@ def _delete_source_dialog(ctx: ValueStreamContext, source_id: str) -> None:
         key=f"builder_delete_source_confirm_action_{plan.source_id}",
     ):
         try:
-            deleted = builder.delete_source_cascade(ctx.workspace, plan.source_id)
+            deleted = builder.delete_source_cascade(
+                ctx.workspace, plan.source_id, reviewed_catalog=ctx.catalog
+            )
         except Exception as exc:  # pragma: no cover - Streamlit display path
             _record_builder_apply_failed(exc)
             logger.exception("Failed to delete source cascade: source=%s", plan.source_id)
@@ -2523,7 +2968,11 @@ def _clear_deleted_source_editor_state(source_id: str) -> None:
         f"source:{source_id}",
         widget_prefixes=("builder_source_",),
     )
-    for state_key in (VS_SOURCE_SAMPLE_SCHEMAS_KEY, VS_OBSERVED_SOURCE_COLUMNS_KEY):
+    for state_key in (
+        VS_SOURCE_SAMPLE_SCHEMAS_KEY,
+        VS_OBSERVED_SOURCE_COLUMNS_KEY,
+        VS_OBSERVED_SOURCE_KEYS,
+    ):
         stored = st.session_state.get(state_key)
         if isinstance(stored, dict):
             stored.pop(source_id, None)
@@ -2606,6 +3055,7 @@ def _delete_processor_dialog(ctx: ValueStreamContext, processor_id: str) -> None
             deleted = builder.delete_processor_cascade(
                 ctx.workspace,
                 plan.processor_id,
+                reviewed_catalog=ctx.catalog,
                 source_columns_by_id=_observed_source_columns(),
             )
         except Exception as exc:  # pragma: no cover - Streamlit display path
@@ -2695,6 +3145,7 @@ def _delete_metric_dialog(workspace: Path, catalog: model.Catalog, metric_id: st
                 workspace,
                 plan.metric_id,
                 cascade_tiles=cascade_tiles,
+                reviewed_catalog=catalog,
                 source_columns_by_id=_observed_source_columns(),
             )
         except Exception as exc:  # pragma: no cover - Streamlit display path
@@ -2750,13 +3201,19 @@ def _source_builder(  # noqa: PLR0912, PLR0915
     else:
         with st.container(key="vs_source_picker"):
             source_col, delete_col = st.columns([8, 2], vertical_alignment="bottom")
-            source = source_col.selectbox(
+            picked = source_col.selectbox(
                 "Source",
                 sources,
                 format_func=_source_choice_label_edit,
                 key="builder_source_select",
                 help=config_help.field_help("source.selector"),
             )
+            # Streamlit may retain an older model instance for the same selected ID.
+            current = next((item for item in sources if item.id == picked.id), None)
+            if current is None:
+                st.warning("The selected source no longer exists. Reload the catalog.")
+                return
+            source = current
             if delete_col.button(
                 "Delete source",
                 icon=":material/delete_forever:",
@@ -2782,6 +3239,11 @@ def _source_builder(  # noqa: PLR0912, PLR0915
         )
     use_rename_capitalize = bool(st.session_state[rename_key])
     source_dict = builder.source_to_dict(source)
+    opened_hash = (
+        None
+        if creating
+        else _opened_form_hash(f"builder_source_id_{widget_source_id}", source_dict)
+    )
     reader_dict = dict(source_dict.get("reader", {}))
 
     with components.bordered_panel("Runtime Settings", "Edit file loading and grouping settings."):
@@ -2916,11 +3378,31 @@ def _source_builder(  # noqa: PLR0912, PLR0915
                 source.schema_.timestamp_column or "",
                 field_mapping,
             )
-        timestamp_column = st.text_input(
-            "Timestamp Column",
-            help=config_help.field_help("source.timestamp_column"),
-            **ts_kwargs,
-        )
+        if field_options:
+            current_ts = st.session_state.get(ts_key, ts_kwargs.get("value", ""))
+            options = builder.dedupe([*field_options, *([current_ts] if current_ts else [])])
+            timestamp_column = (
+                st.selectbox(
+                    "Timestamp Column",
+                    options,
+                    index=options.index(current_ts) if current_ts else None,
+                    placeholder="No time field · select or type a column",
+                    accept_new_options=True,
+                    key=ts_key,
+                    help=config_help.field_help("source.timestamp_column"),
+                )
+                or ""
+            )
+            if not timestamp_column and (suggested := suggested_timestamp(options)):
+                st.caption(
+                    f"Suggested time field · `{suggested}`. Choose a time field for time-based reports. Leave blank for a summary."
+                )
+        else:
+            timestamp_column = st.text_input(
+                "Timestamp Column",
+                help=config_help.field_help("source.timestamp_column"),
+                **ts_kwargs,
+            )
         natural_key_key = f"builder_source_natural_{widget_source_id}"
         natural_key_kwargs: dict[str, Any] = {
             "accept_new_options": True,
@@ -3144,11 +3626,14 @@ def _source_builder(  # noqa: PLR0912, PLR0915
         invalid_reason = "Resolve the source-filter issue before applying."
     elif not calculated_rows_valid or calculated_expression_pending:
         invalid_reason = "Resolve the calculated-field issue before applying."
+    if creating and not draft_status.dirty:
+        st.info("Choose a time column for trends or edit the source settings to enable Apply.")
     if _render_editor_primary_action(
         save_slot=save_slot,
         draft_slot=draft_slot,
         status=draft_status,
         valid=invalid_reason is None,
+        opened_hash=opened_hash,
         widget_prefixes=("builder_source_",),
         preserve_widget_keys=("builder_source_mode",),
         help_text=f"Validate and apply source {proposed_source_id!r} to the active workspace.",
@@ -3163,6 +3648,13 @@ def _source_builder(  # noqa: PLR0912, PLR0915
             with builder.validated_catalog_transaction(
                 ctx.workspace, source_columns_by_id=source_columns_by_id
             ):
+                builder.require_definition_baseline(
+                    ctx.workspace,
+                    kind="source",
+                    target_id=proposed_source_id,
+                    original_id=None if creating else source.id,
+                    expected_hash=draft_status.baseline_hash,
+                )
                 builder.write_source_definition(ctx.workspace, source_def)
             if creating:
                 sample_schemas = st.session_state.get(VS_SOURCE_SAMPLE_SCHEMAS_KEY)
@@ -3200,10 +3692,12 @@ def _dimensions_builder(ctx: ValueStreamContext, save_slot: Any, draft_slot: Any
     sources = ctx.catalog.pipelines.sources
     if not sources:
         st.info("No sources configured. Common dimensions are picked from source fields.")
-        _render_continue_primary(save_slot)
+        save_slot.empty()
         return
 
     baseline_dimensions = builder.workspace_dimension_defaults(ctx.catalog)
+    baseline = {"dimensions": baseline_dimensions, "processors": {}}
+    opened_hash = _opened_form_hash(WORKSPACE_DIMENSIONS_KEY, baseline)
     if WORKSPACE_DIMENSIONS_KEY not in st.session_state:
         st.session_state[WORKSPACE_DIMENSIONS_KEY] = list(baseline_dimensions)
     options_by_source = {source.id: _source_field_options(ctx, source) for source in sources}
@@ -3264,7 +3758,7 @@ def _dimensions_builder(ctx: ValueStreamContext, save_slot: Any, draft_slot: Any
     )
     draft_status = builder.builder_draft_status(
         "dimensions:workspace",
-        {"dimensions": baseline_dimensions, "processors": {}},
+        baseline,
         {"dimensions": selected, "processors": applied_updates},
     )
     if _render_editor_primary_action(
@@ -3272,6 +3766,7 @@ def _dimensions_builder(ctx: ValueStreamContext, save_slot: Any, draft_slot: Any
         draft_slot=draft_slot,
         status=draft_status,
         valid=True,
+        opened_hash=opened_hash,
         widget_prefixes=("builder_dimension_",),
         help_text=("Validate and apply the common dimensions. Data is not run from this action."),
     ):
@@ -3279,6 +3774,9 @@ def _dimensions_builder(ctx: ValueStreamContext, save_slot: Any, draft_slot: Any
             with builder.validated_catalog_transaction(
                 ctx.workspace, source_columns_by_id=_observed_source_columns()
             ):
+                builder.require_catalog_revision(
+                    ctx.workspace, config_canonical.catalog_config_hash(ctx.catalog)
+                )
                 builder.write_workspace_dimensions(ctx.workspace, selected)
                 for processor_def in applied_updates.values():
                     builder.write_processor_definition(ctx.workspace, processor_def)
@@ -3938,6 +4436,13 @@ def _exploration_lifecycle_controls(ctx: ValueStreamContext, source_id: str) -> 
             with builder.validated_catalog_transaction(
                 ctx.workspace, source_columns_by_id=_observed_source_columns()
             ):
+                builder.require_definition_baseline(
+                    ctx.workspace,
+                    kind="processor",
+                    target_id=selected.id,
+                    original_id=selected.id,
+                    expected_hash=config_canonical.config_hash(builder.processor_to_dict(selected)),
+                )
                 builder.write_processor_definition(ctx.workspace, processor_def)
         except Exception as exc:  # pragma: no cover - Streamlit display path
             _record_builder_apply_failed(exc)
@@ -4027,7 +4532,7 @@ def _processor_builder(  # noqa: PLR0912, PLR0915
         st.toast(str(delete_notice), icon=":material/delete_sweep:")
     if not ctx.catalog.pipelines.sources:
         st.info("No sources configured.")
-        _render_continue_primary(save_slot)
+        save_slot.empty()
         return
 
     mode_options = ["Create New Processor"]
@@ -4040,18 +4545,25 @@ def _processor_builder(  # noqa: PLR0912, PLR0915
         help_key="processor.mode",
     )
     creating = mode == "Create New Processor"
+    processor: model.Processor
     if creating:
         processor = _new_processor_template(ctx, _selected_new_processor_source_id(ctx))
     else:
         with st.container(key="vs_processor_picker"):
             processor_col, delete_col = st.columns([8, 2], vertical_alignment="bottom")
-            processor = processor_col.selectbox(
+            picked = processor_col.selectbox(
                 "Processor",
                 processors,
                 format_func=_processor_choice_label_edit,
                 key="builder_processor_select",
                 help=config_help.field_help("processor.selector"),
             )
+            # Streamlit may retain an older model instance for the same selected ID.
+            current = next((item for item in processors if item.id == picked.id), None)
+            if current is None:
+                st.warning("The selected processor no longer exists. Reload the catalog.")
+                return
+            processor = current
             if delete_col.button(
                 "Delete processor",
                 icon=":material/delete_forever:",
@@ -4083,6 +4595,9 @@ def _processor_builder(  # noqa: PLR0912, PLR0915
         else {}
     )
     processor_def = builder.processor_to_dict(processor)
+    opened_hash = (
+        None if creating else _opened_form_hash(f"builder_proc_id_{processor.id}", processor_def)
+    )
 
     with components.bordered_panel(
         "Processor Editor", "Configure the processor identity, source binding, and grain shape."
@@ -4411,7 +4926,11 @@ def _processor_builder(  # noqa: PLR0912, PLR0915
         save_slot=save_slot,
         draft_slot=draft_slot,
         status=draft_status,
+        opened_hash=opened_hash,
         valid=bool(processor_id.strip()) and state_rows_valid,
+        invalid_reason="Enter a Processor ID."
+        if not processor_id.strip()
+        else "Correct the state definitions.",
         widget_prefixes=("builder_processor_", "builder_proc_"),
         preserve_widget_keys=("builder_processor_mode",),
         help_text=(
@@ -4429,12 +4948,20 @@ def _processor_builder(  # noqa: PLR0912, PLR0915
                     ctx.workspace,
                     processor.id,
                     processor_def,
+                    expected_hash=draft_status.baseline_hash,
                     source_columns_by_id=_observed_source_columns(),
                 )
             else:
                 with builder.validated_catalog_transaction(
                     ctx.workspace, source_columns_by_id=_observed_source_columns()
                 ):
+                    builder.require_definition_baseline(
+                        ctx.workspace,
+                        kind="processor",
+                        target_id=processor_id.strip(),
+                        original_id=None if creating else processor.id,
+                        expected_hash=draft_status.baseline_hash,
+                    )
                     created_metric_ids = builder.write_processor_definition(
                         ctx.workspace,
                         processor_def,
@@ -4650,6 +5177,139 @@ def _remapped_column_bindings(
     }
 
 
+def _repair_metric_processors(
+    workspace: Path,
+    catalog: model.Catalog,
+    missing: dict[str, str],
+    save_slot: Any,
+    draft_slot: Any,
+) -> None:
+    """Repair orphaned bindings together so a partial fix never publishes an invalid catalog."""
+    st.warning(
+        "Missing processors. Choose a replacement for each affected metric. Calculations and report bindings will be preserved."
+    )
+    processors = {proc.id: proc for proc in catalog.processors.processors}
+    candidate = catalog.model_copy(deep=True)
+    proposed = dict(missing)
+    for name, old_id in missing.items():
+        metric = candidate.metrics.metrics[name]
+        replacement = st.selectbox(
+            f"Replacement processor for {name}",
+            [
+                pid
+                for pid, proc in processors.items()
+                if metric.kind in builder.metric_kind_options(proc)
+            ],
+            index=None,
+            placeholder=f"Missing: {old_id}",
+            key=f"builder_repair_processor_{name}",
+        )
+        if replacement:
+            proposed[name] = replacement
+            candidate.metrics.metrics[name] = metric.model_copy(update={"processor": replacement})
+            st.caption(f"{name} · {old_id} → {replacement}")
+    status = builder.builder_draft_status("metric:repair:processors", missing, proposed)
+    columns = _observed_source_columns()
+    result = validate_catalog(candidate, source_columns_by_id=columns)
+    if status.dirty:
+        components.render_validation_summary(result.issues, ok=result.ok)
+    if not _render_editor_primary_action(
+        save_slot=save_slot,
+        draft_slot=draft_slot,
+        status=status,
+        valid=result.ok,
+        widget_prefixes=("builder_repair_processor_",),
+        help_text="Apply the reviewed processor replacements together.",
+        invalid_reason="Resolve the remaining processor and report errors before applying.",
+        hide_invalid_apply=True,
+    ):
+        return
+    try:
+        with builder.validated_catalog_transaction(workspace, source_columns_by_id=columns):
+            builder.require_catalog_revision(
+                workspace, config_canonical.catalog_config_hash(catalog)
+            )
+            for name in proposed:
+                builder.write_metric_definition(
+                    workspace, name, builder.metric_to_dict(candidate.metrics.metrics[name])
+                )
+    except Exception as exc:
+        _record_builder_apply_failed(exc)
+        _render_apply_failure(exc)
+        return
+    _complete_builder_apply(
+        status=status,
+        scope="metric",
+        label="Metric processors",
+        message="Metric processor references repaired.",
+        widget_prefixes=("builder_repair_processor_",),
+    )
+
+
+_RECIPE_DRAFT = "recipe:library"
+_RECIPE_PREFIX = "builder_kpi_recipes_"
+
+
+def _recipe_input(key: str) -> bool:
+    """Only restore editable recipe values. Never replay a review or submit event."""
+    return (
+        key.startswith(_RECIPE_PREFIX)
+        and (
+            key.endswith(
+                (
+                    "_search",
+                    "_recipe",
+                    "_domain",
+                    "_metric_id",
+                    "_add_to_report",
+                    "_report_target",
+                    "_report_name",
+                    "_choice",
+                    "_population",
+                    "_field",
+                    "_algorithm",
+                )
+            )
+            or key.startswith(f"{_RECIPE_PREFIX}processor_")
+            or "_parameter_" in key
+        )
+        and not key.endswith(("_review", "_confirm", "_preview_fingerprint"))
+    )
+
+
+def _restore_recipe_inputs() -> None:
+    if f"{_RECIPE_PREFIX}search" in st.session_state:
+        return
+    for key in list(st.session_state):
+        if str(key).startswith(_RECIPE_PREFIX) and str(key).endswith("_preview_fingerprint"):
+            st.session_state.pop(key, None)
+    draft = builder.registered_builder_draft(st.session_state, _RECIPE_DRAFT)
+    if draft:
+        for key, value in draft["widget_state"].items():
+            if _recipe_input(key):
+                st.session_state[key] = value
+        st.caption("Recipe draft restored. Review the current changes before applying.")
+
+
+def _track_recipe_inputs() -> None:
+    state = st.session_state
+    values = {str(k): v for k, v in state.items() if _recipe_input(str(k))}
+    initial = f"{_RECIPE_PREFIX}baseline"
+    if initial not in state and builder.registered_builder_draft(state, _RECIPE_DRAFT):
+        state[initial] = {}
+    status = builder.builder_template_draft_status(state, _RECIPE_DRAFT, initial, values)
+    existing = builder.update_builder_draft_registry(state, status, widget_prefixes=tuple(values))
+    if status.dirty or existing:
+        _persist_builder_checkpoint()
+    if status.dirty:
+        st.button(
+            "Discard recipe draft",
+            key="builder_discard_recipe_draft",
+            on_click=_discard_registered_builder_draft,
+            args=(_RECIPE_DRAFT, (_RECIPE_PREFIX,)),
+        )
+
+
 @st.fragment()
 def _metric_builder(  # noqa: PLR0911, PLR0912, PLR0915
     workspace: Path,
@@ -4662,9 +5322,9 @@ def _metric_builder(  # noqa: PLR0911, PLR0912, PLR0915
     if delete_notice:
         st.toast(str(delete_notice), icon=":material/delete_sweep:")
     processors = catalog.processors.processors
-    if not processors:
+    if not processors and not catalog.metrics.metrics:
         st.info("No processors configured.")
-        _render_continue_primary(save_slot)
+        save_slot.empty()
         return
 
     metric_names = sorted(catalog.metrics.metrics)
@@ -4675,7 +5335,15 @@ def _metric_builder(  # noqa: PLR0911, PLR0912, PLR0915
     if feedback:
         _render_metric_write_feedback(feedback)
 
-    mode_options = _metric_mode_options(metric_names)
+    available = {proc.id for proc in processors}
+    missing = {
+        name: metric.processor
+        for name, metric in catalog.metrics.metrics.items()
+        if metric.processor not in available
+    }
+    if missing:
+        st.warning("Metrics requiring processor repair: " + ", ".join(sorted(missing)))
+    mode_options = _metric_mode_options(metric_names) if processors else [METRIC_ACTION_EDIT]
     with st.container(border=True):
         st.write("### Metric Workflow")
         st.caption(
@@ -4685,7 +5353,7 @@ def _metric_builder(  # noqa: PLR0911, PLR0912, PLR0915
         mode = _mode_button_selector(
             "builder_metric_mode",
             mode_options,
-            default=mode_options[0],
+            default=METRIC_ACTION_EDIT if not processors else mode_options[0],
             help_key="metric.action",
         )
         creation_method = METRIC_CREATE_LIBRARY
@@ -4694,9 +5362,9 @@ def _metric_builder(  # noqa: PLR0911, PLR0912, PLR0915
                 st.segmented_control(
                     "Create from",
                     [METRIC_CREATE_LIBRARY, METRIC_CREATE_SCRATCH],
-                    default=st.session_state.get(
-                        "builder_metric_creation_method", METRIC_CREATE_LIBRARY
-                    ),
+                    default=None
+                    if "builder_metric_creation_method" in st.session_state
+                    else METRIC_CREATE_LIBRARY,
                     selection_mode="single",
                     key="builder_metric_creation_method",
                     help=config_help.field_help("metric.create_from"),
@@ -4725,13 +5393,16 @@ def _metric_builder(  # noqa: PLR0911, PLR0912, PLR0915
             _offer_unfinished_metric_draft(draft_slot)
 
     if mode == METRIC_ACTION_CREATE and creation_method == METRIC_CREATE_LIBRARY:
+        _restore_recipe_inputs()
         recipe_request = recipe_library.render_recipe_library(
             catalog=catalog,
             key_prefix="builder_kpi_recipes",
+            preserve_draft_inputs=True,
             submit_label="Add recipe to catalog",
             expanded=True,
             submit_placeholder=_ApplyActionSlot(save_slot),
         )
+        _track_recipe_inputs()
         if recipe_request is None:
             return
         _record_builder_valid_proposal()
@@ -4740,6 +5411,10 @@ def _metric_builder(  # noqa: PLR0911, PLR0912, PLR0915
             with builder.validated_catalog_transaction(
                 workspace, source_columns_by_id=_observed_source_columns()
             ):
+                builder.require_catalog_revision(
+                    workspace, config_canonical.catalog_config_hash(catalog)
+                )
+                builder.require_metric_baseline(workspace, recipe_request.metric_id, None)
                 # Write the explicitly authored metric first. Processor writing
                 # then sees its digest binding and creates defaults only for
                 # otherwise-unexposed digest states.
@@ -4776,7 +5451,31 @@ def _metric_builder(  # noqa: PLR0911, PLR0912, PLR0915
                 source_ids=outcome_sources,
                 requires_data_run=outcome_scope == "recipe_with_state",
             )
-            _store_builder_apply_outcome(apply_outcome)
+            _queue_builder_widget_cleanup(
+                draft_key=_RECIPE_DRAFT, widget_prefixes=(_RECIPE_PREFIX,)
+            )
+            tile_path = None
+            if recipe_request.report_target and recipe_request.tile_def:
+                target = recipe_request.report_target
+                tile_path = (
+                    f"{target.dashboard_id}/{target.page_id}/{recipe_request.tile_def['id']}"
+                )
+            elif not any(
+                page.tiles for board in catalog.dashboards.dashboards for page in board.pages
+            ) and not any(
+                key.startswith("report:")
+                for key in st.session_state.get(builder.BUILDER_DRAFTS_KEY, {})
+            ):
+                # Prepare the visual editor without replacing an unfinished tile draft.
+                _start_new_tile_editor(st.session_state)
+                st.session_state["builder_tile_seed"] = (
+                    None,
+                    None,
+                    {"metric": recipe_request.metric_id},
+                )
+            _store_builder_apply_outcome(
+                apply_outcome, metric_id=recipe_request.metric_id, tile_path=tile_path
+            )
             _record_builder_applied(apply_outcome)
             st.session_state["builder_apply_notice"] = (
                 f"Metric {humanize_identifier(recipe_request.metric_id)!r} applied."
@@ -4811,6 +5510,7 @@ def _metric_builder(  # noqa: PLR0911, PLR0912, PLR0915
                     int(st.session_state.get("builder_metric_create_counter", 0)) + 1
                 )
         selected_metric_name = ""
+        opened_hash = None
         seed_metric_def: dict[str, Any] = {}
         seed_kind = ""
         metric_label = ""
@@ -4819,10 +5519,6 @@ def _metric_builder(  # noqa: PLR0911, PLR0912, PLR0915
             editable_processors = _metric_processors_for_definitions(
                 processors, metric_defs_by_name
             )
-            if not editable_processors:
-                st.info("No editable metrics are available.")
-                _render_continue_primary(save_slot)
-                return
             editable_metric_names = _sync_metric_edit_controls(
                 st.session_state,
                 metric_defs_by_name,
@@ -4830,13 +5526,16 @@ def _metric_builder(  # noqa: PLR0911, PLR0912, PLR0915
             )
             if not editable_metric_names:
                 st.info("No editable metrics are available.")
-                _render_continue_primary(save_slot)
+                save_slot.empty()
                 return
             metric_col, delete_col = st.columns([3, 1], vertical_alignment="bottom")
+            option_labels = _metric_option_labels(catalog)
             selected_metric_name = metric_col.selectbox(
                 "Metric",
                 editable_metric_names,
-                format_func=lambda name: _metric_choice_label(catalog, name),
+                format_func=lambda name: (
+                    (f"Repair · {name} · " if name in missing else "") + option_labels[name]
+                ),
                 key=METRIC_EDIT_SELECTOR_KEY,
                 help=config_help.field_help("metric.selector"),
                 on_change=_mark_metric_edit_sync,
@@ -4856,6 +5555,13 @@ def _metric_builder(  # noqa: PLR0911, PLR0912, PLR0915
                 st.session_state[f"builder_delete_metric_tiles_{selected_metric_name}"] = False
                 _delete_metric_dialog(workspace, catalog, selected_metric_name)
             st.caption(f"Metric ID: `{selected_metric_name}`")
+            if selected_metric_name in missing:
+                if not processors:
+                    st.info("Create a processor in Processors before repairing these metrics.")
+                    save_slot.empty()
+                    return
+                _repair_metric_processors(workspace, catalog, missing, save_slot, draft_slot)
+                return
             editable_processors_by_id = {
                 editable_processor.id: editable_processor
                 for editable_processor in editable_processors
@@ -4873,7 +5579,7 @@ def _metric_builder(  # noqa: PLR0911, PLR0912, PLR0915
             metric_kinds = _metric_kinds_for_source(metric_defs_by_name, processor.id)
             if not metric_kinds:
                 st.info("Selected processor has no editable metric kinds.")
-                _render_continue_primary(save_slot)
+                save_slot.empty()
                 return
             metric_kind = st.selectbox(
                 "Metric Kind",
@@ -4906,15 +5612,15 @@ def _metric_builder(  # noqa: PLR0911, PLR0912, PLR0915
             )
             if not processor_choice:
                 st.info("Select a processor to create a metric.")
-                _render_continue_primary(save_slot)
+                save_slot.empty()
                 return
             processor = processors_by_id[str(processor_choice)]
             metric_kind_options = builder.metric_kind_options(processor)
             if not metric_kind_options:
                 st.warning("Selected processor has no executable metric kinds yet.")
-                _render_continue_primary(save_slot)
+                save_slot.empty()
                 return
-            metric_kind = st.selectbox(
+            selected_kind = st.selectbox(
                 "Metric Kind",
                 metric_kind_options,
                 index=None,
@@ -4923,10 +5629,11 @@ def _metric_builder(  # noqa: PLR0911, PLR0912, PLR0915
                 key=f"builder_metric_kind_{create_token}_{processor.id}",
                 help=config_help.field_help("metric.kind"),
             )
-            if not metric_kind:
+            if not selected_kind:
                 st.info("Select a metric kind to continue.")
-                _render_continue_primary(save_slot)
+                save_slot.empty()
                 return
+            metric_kind = selected_kind
             st.caption(builder.metric_kind_help(metric_kind))
             metric_token = f"{create_token}_{processor.id}_{metric_kind}"
             metric_label = st.text_input(
@@ -4967,11 +5674,13 @@ def _metric_builder(  # noqa: PLR0911, PLR0912, PLR0915
         if editing:
             seed_display = seed_metric_def.get("display")
             seed_display = dict(seed_display) if isinstance(seed_display, Mapping) else {}
+            label_key = f"builder_metric_label_{metric_token}_{processor.id}_{metric_kind}"
+            opened_hash = _opened_form_hash(label_key, seed_metric_def)
             metric_label = st.text_input(
                 "Metric Label",
                 value=str(seed_display.get("label", "") or ""),
                 placeholder=humanize_identifier(metric_name),
-                key=f"builder_metric_label_{metric_token}_{processor.id}_{metric_kind}",
+                key=label_key,
                 help=(
                     "Human-readable name used in reports and selectors. "
                     "Leave blank to derive it from the Metric ID."
@@ -5003,7 +5712,37 @@ def _metric_builder(  # noqa: PLR0911, PLR0912, PLR0915
             key_suffix=f"{metric_token}_{processor.id}_{metric_kind}",
         )
         if metric_def is None:
-            _render_continue_primary(save_slot)
+            # Even a syntax error is an edit. Keep its exact widget text for Restore,
+            # without letting an invalid expression reach validation or the writer.
+            raw_key = (
+                f"builder_metric_{metric_token}_{processor.id}_{metric_kind}_formula_expression"
+            )
+            if metric_kind == "formula" and raw_key in st.session_state:
+                incomplete = {"unfinished_expression": st.session_state[raw_key]}
+                if editing:
+                    invalid_status = builder.builder_draft_status(
+                        f"metric:{selected_metric_name}", seed_metric_def, incomplete
+                    )
+                else:
+                    invalid_status = builder.builder_draft_status(
+                        f"metric:new:{metric_token}",
+                        st.session_state.get(
+                            f"builder_metric_template_baseline_{metric_token}", {}
+                        ),
+                        incomplete,
+                    )
+                _render_editor_primary_action(
+                    save_slot=save_slot,
+                    draft_slot=draft_slot,
+                    status=invalid_status,
+                    opened_hash=opened_hash,
+                    valid=False,
+                    widget_prefixes=("builder_metric_",),
+                    preserve_widget_keys=_METRIC_DRAFT_PRESERVE_KEYS,
+                    help_text="Correct the expression before applying.",
+                    invalid_reason="Correct Expression YAML before applying.",
+                    hide_invalid_apply=True,
+                )
             return
         if description.strip():
             metric_def["description"] = description.strip()
@@ -5089,30 +5828,28 @@ def _metric_builder(  # noqa: PLR0911, PLR0912, PLR0915
             draft_slot=draft_slot,
             status=draft_status,
             valid=metric_ready,
+            opened_hash=opened_hash,
             widget_prefixes=("builder_metric_",),
-            preserve_widget_keys=(
-                "builder_metric_mode",
-                "builder_metric_creation_method",
-                "builder_metric_pending_refresh",
-                "builder_metric_create_counter",
-            ),
+            preserve_widget_keys=_METRIC_DRAFT_PRESERVE_KEYS,
             help_text=(
                 "Validate and apply this metric to the active workspace. Existing aggregate "
                 "states can be used without running data."
             ),
             invalid_reason=metric_invalid_reason,
-            allow_continue_when_invalid=True,
+            hide_invalid_apply=True,
         ):
             try:
-                if not editing and metric_name.strip() in catalog.metrics.metrics:
-                    st.error(f"Metric {metric_name.strip()!r} already exists.")
-                    return
                 with builder.validated_catalog_transaction(
                     workspace, source_columns_by_id=_observed_source_columns()
                 ):
+                    builder.require_metric_baseline(
+                        workspace,
+                        metric_name.strip(),
+                        draft_status.baseline_hash if editing else None,
+                    )
                     builder.write_metric_definition(workspace, metric_name.strip(), metric_def)
                 apply_outcome = builder.builder_apply_outcome(metric_display_name)
-                _store_builder_apply_outcome(apply_outcome)
+                _store_builder_apply_outcome(apply_outcome, metric_id=metric_name.strip())
                 _record_builder_applied(apply_outcome)
                 raw_registry = st.session_state.get(builder.BUILDER_DRAFTS_KEY)
                 registry = dict(raw_registry) if isinstance(raw_registry, dict) else {}
@@ -5242,7 +5979,7 @@ def _preserve_untouched_metric_definition(
     seed_metric_def: dict[str, Any],
     metric_def: dict[str, Any],
 ) -> dict[str, Any]:
-    """Preserve the authored definition and recipe binding for description-only edits."""
+    """Retain recipe provenance while only presentation or wording changes."""
 
     try:
         baseline = model.Metrics.model_validate(
@@ -5258,6 +5995,7 @@ def _preserve_untouched_metric_definition(
     comparable = candidate.model_copy(
         update={
             "description": baseline.description,
+            "display": baseline.display,
             "recipe": candidate.recipe if "recipe" in metric_def else baseline.recipe,
         }
     )
@@ -5268,13 +6006,14 @@ def _preserve_untouched_metric_definition(
     )
     if status.dirty:
         return metric_def
-    if baseline.description == candidate.description:
-        return seed_metric_def
     edited = dict(seed_metric_def)
-    if "description" in metric_def:
-        edited["description"] = candidate.description
-    else:
-        edited.pop("description", None)
+    for field in ("description", "display"):
+        if getattr(baseline, field) == getattr(candidate, field):
+            continue
+        if field in metric_def:
+            edited[field] = metric_def[field]
+        else:
+            edited.pop(field, None)
     return edited
 
 
@@ -5433,55 +6172,64 @@ def _render_report_library_browser(
         key=lambda chart_type: _report_library_chart_label(chart_type).casefold(),
     )
     active_theme_base = str(dashboard_theme().get("base", "light"))
-    filter_columns = st.columns([2, 1, 1, 1], vertical_alignment="bottom")
-    with filter_columns[0]:
-        search = st.text_input(
-            "Search",
-            key="builder_tile_search",
-            placeholder="Title, dashboard, page, metric, or chart type",
-            help=config_help.field_help("report.library_search"),
-        )
-    with filter_columns[1]:
-        metric_filter = st.selectbox(
-            "Metric",
-            ["All", *metric_names],
-            format_func=lambda name: name if name == "All" else _metric_choice_label(catalog, name),
-            key="builder_metric_filter",
-            help=config_help.field_help("report.metric_filter"),
-        )
-    with filter_columns[2]:
-        chart_filter = st.selectbox(
-            "Chart type",
-            ["All", *selectable_chart_types],
-            key="builder_chart_filter",
-            format_func=builder.chart_kind_selector_label,
-            help=config_help.field_help("report.chart_filter"),
-        )
-    with filter_columns[3]:
-        theme_base = st.selectbox(
-            "Preview theme",
-            ["dark", "light"],
-            index=builder.option_index(["dark", "light"], active_theme_base),
-            key="builder_chart_preview_theme",
-            format_func=str.title,
-            help=config_help.field_help("report.preview_theme"),
-        )
-    if chart_filter != "All":
-        st.caption(
-            f"{builder.chart_kind_purpose(chart_filter)} Technical chart kind: `{chart_filter}`."
-        )
+    if not any(page.tiles for board in catalog.dashboards.dashboards for page in board.pages):
+        filtered_options = []
+        search = ""
+        metric_filter = metric_names[0] if len(metric_names) == 1 else "All"
+        chart_filter = "All"
+        theme_base = active_theme_base
+        st.caption("Choose a chart for the first report.")
+    else:
+        filter_columns = st.columns([2, 1, 1, 1], vertical_alignment="bottom")
+        with filter_columns[0]:
+            search = st.text_input(
+                "Search",
+                key="builder_tile_search",
+                placeholder="Title, dashboard, page, metric, or chart type",
+                help=config_help.field_help("report.library_search"),
+            )
+        with filter_columns[1]:
+            option_labels = _metric_option_labels(catalog)
+            metric_filter = st.selectbox(
+                "Filter by metric",
+                ["All", *metric_names],
+                format_func=lambda name: name if name == "All" else option_labels[name],
+                key="builder_metric_filter",
+                help=config_help.field_help("report.metric_filter"),
+            )
+        with filter_columns[2]:
+            chart_filter = st.selectbox(
+                "Chart type",
+                ["All", *selectable_chart_types],
+                key="builder_chart_filter",
+                format_func=builder.chart_kind_selector_label,
+                help=config_help.field_help("report.chart_filter"),
+            )
+        with filter_columns[3]:
+            theme_base = st.selectbox(
+                "Preview theme",
+                ["dark", "light"],
+                index=builder.option_index(["dark", "light"], active_theme_base),
+                key="builder_chart_preview_theme",
+                format_func=str.title,
+                help=config_help.field_help("report.preview_theme"),
+            )
+        if chart_filter != "All":
+            st.caption(
+                f"{builder.chart_kind_purpose(chart_filter)} Technical chart kind: `{chart_filter}`."
+            )
 
-    filtered_options = _report_library_options(
-        catalog,
-        search=search,
-        metric_filter=metric_filter,
-        chart_filter=chart_filter,
-    )
-    if not filtered_options:
-        st.caption(
-            "No existing report tiles match these filters. Every chart type below "
-            "can start a new report."
+        filtered_options = _report_library_options(
+            catalog,
+            search=search,
+            metric_filter=metric_filter,
+            chart_filter=chart_filter,
         )
+        if not filtered_options:
+            st.caption(
+                "No existing report tiles match these filters. Every chart type below "
+                "can start a new report."
+            )
 
     available_groups = list(REPORT_LIBRARY_GROUPS)
     selected_before_grouping = _selected_tile(
@@ -6101,7 +6849,7 @@ def _tile_builder(  # noqa: PLR0912, PLR0915
     metric_names = sorted(catalog.metrics.metrics)
     if not metric_names:
         st.info("No metrics configured.")
-        _render_continue_primary(save_slot)
+        save_slot.empty()
         return
 
     selected_tile_override = st.session_state.pop("builder_tile_selection_override", None)
@@ -6201,7 +6949,7 @@ def _tile_builder(  # noqa: PLR0912, PLR0915
                     with builder.validated_catalog_transaction(
                         workspace, source_columns_by_id=_observed_source_columns()
                     ):
-                        builder.require_report_revision(
+                        builder.require_catalog_revision(
                             workspace, st.session_state.get("builder_tile_delete_revision")
                         )
                         deleted = builder.delete_tile_definition(
@@ -6292,14 +7040,17 @@ def _tile_builder(  # noqa: PLR0912, PLR0915
             if visual_seed_tile.get("metric") in metric_names
             else None
         )
-        if seed_metric is None and not is_new_tile:
+        first_tile = not any(
+            page.tiles for board in catalog.dashboards.dashboards for page in board.pages
+        )
+        if seed_metric is None and (not is_new_tile or (first_tile and len(metric_names) == 1)):
             seed_metric = metric_names[0]
         metric_name = st.selectbox(
             "Metric",
             metric_names,
             index=metric_names.index(seed_metric) if seed_metric is not None else None,
             placeholder="Select metric",
-            format_func=lambda name: _metric_choice_label(catalog, name),
+            format_func=_metric_option_labels(catalog).__getitem__,
             key=f"builder_tile_metric_{editor_token}",
             help=config_help.field_help("report.metric"),
         )
@@ -6322,6 +7073,12 @@ def _tile_builder(  # noqa: PLR0912, PLR0915
         )
         if seed_chart is None and chart_choices and not is_new_tile:
             seed_chart = chart_choices[0]
+        if first_tile and not seed_chart and metric_name:
+            recommended = recipe_library.recommended_chart(catalog.metrics.metrics[metric_name])
+            if recommended in chart_choices:
+                seed_chart = recommended
+            elif "kpi_card" in chart_choices:
+                seed_chart = "kpi_card"
         chart_state_key = f"builder_tile_chart_{editor_token}"
         if (
             seed_chart is not None
@@ -6404,7 +7161,9 @@ def _tile_builder(  # noqa: PLR0912, PLR0915
         if dashboard_choice == NEW_DASHBOARD_KEY:
             dashboard_title = st.text_input(
                 "Dashboard Name",
-                value=builder.title_from_identifier(seed_dashboard) if seed_dashboard else "",
+                value=builder.title_from_identifier(seed_dashboard)
+                if seed_dashboard
+                else ("My report" if first_tile else ""),
                 key=f"builder_dashboard_name_{editor_token}",
                 help=config_help.field_help("report.dashboard_id"),
             )
@@ -6465,7 +7224,9 @@ def _tile_builder(  # noqa: PLR0912, PLR0915
         if page_choice == NEW_PAGE_KEY:
             page_title = st.text_input(
                 "Page Name",
-                value=builder.title_from_identifier(seed_page) if seed_page else "",
+                value=builder.title_from_identifier(seed_page)
+                if seed_page
+                else ("Overview" if first_tile else ""),
                 key=f"builder_page_name_{editor_token}_{page_context_key}_new_page",
                 help=config_help.field_help("report.page_id"),
             )
@@ -6509,6 +7270,11 @@ def _tile_builder(  # noqa: PLR0912, PLR0915
                 "" if is_new_tile or not metric_name else metric_name.replace("_", " "),
             )
         )
+        if first_tile and metric_name and not default_tile_title:
+            display = catalog.metrics.metrics[metric_name].display
+            default_tile_title = (display.label if display else "") or humanize_identifier(
+                metric_name
+            )
         title = st.text_input(
             "Tile Title",
             value=default_tile_title,
@@ -6635,14 +7401,20 @@ def _tile_builder(  # noqa: PLR0912, PLR0915
         }
         proposed_report.update(operation=operation, origin=origin, base_revision=revision)
         if dashboard_id and page_id and built_tile:
-            st.caption(f"Destination · {dashboard_id}/{page_id}/{built_tile.get('id', '')}")
+            if first_tile:
+                st.caption(f"Destination · {dashboard_title} / {page_title}")
+            else:
+                st.caption(f"Destination · {dashboard_id}/{page_id}/{built_tile.get('id', '')}")
         if is_new_tile:
             draft_status = builder.builder_template_draft_status(
                 st.session_state,
                 f"report:new:{editor_token}",
                 f"builder_tile_template_baseline_{editor_token}",
                 proposed_report,
-                baseline_draft={} if operation == "Duplicate" else None,
+                baseline_draft={}
+                if operation == "Duplicate"
+                or (first_tile and seed_chart_value and built_tile and metric_name)
+                else None,
             )
         else:
             draft_status = builder.builder_draft_status(
@@ -7052,8 +7824,8 @@ def _tile_field_controls(
         defaults,
         field_options,
         key_suffix,
-        catalog,
-        metric_name,
+        catalog=catalog,
+        metric_name=metric_name,
     )
     if chart_kind == "bar" and metric_name:
         measure = str(fields.get("metric_output") or metric_name)
@@ -7098,6 +7870,7 @@ def _field_controls_for_keys(
     defaults: dict[str, Any],
     field_options: list[str],
     key_suffix: str,
+    *,
     catalog: model.Catalog | None,
     metric_name: str | None,
 ) -> dict[str, Any]:
@@ -7137,9 +7910,17 @@ def _field_controls_for_keys(
                 defaults,
                 field_options,
                 fields,
-                catalog,
-                metric_name,
+                catalog=catalog,
+                metric_name=metric_name,
             )
+
+            def option_label(option: str, field_name: str = key) -> str:
+                if catalog is not None and metric_name:
+                    return builder.chart_field_option_label(
+                        catalog, metric_name, field_name, option
+                    )
+                return option or "None"
+
             fields[key] = st.selectbox(
                 (
                     "Secondary Metric"
@@ -7150,20 +7931,7 @@ def _field_controls_for_keys(
                 ),
                 options,
                 index=builder.option_index(options, _tile_field_default(defaults, key)),
-                format_func=(
-                    lambda option, field_name=key: (
-                        builder.chart_field_option_label(
-                            catalog,
-                            metric_name,
-                            field_name,
-                            option,
-                        )
-                        if catalog is not None and metric_name
-                        else "None"
-                        if option == ""
-                        else option
-                    )
-                ),
+                format_func=option_label,
                 key=f"builder_tile_{key}_{key_suffix}",
                 help=config_help.field_help(
                     {
@@ -7207,6 +7975,7 @@ def _tile_field_options(  # noqa: PLR0911
     defaults: dict[str, Any],
     field_options: list[str],
     selected_fields: dict[str, Any],
+    *,
     catalog: model.Catalog | None,
     metric_name: str | None,
 ) -> list[str]:
@@ -7882,7 +8651,8 @@ def _chat_settings_editor(
         str(key): str(value)
         for key, value in dict(chat_config.get("dataset_descriptions") or {}).items()
     }
-    components.sync_text_area("builder_chat_agent_prompt", agent_prompt)
+    opened_hash = _opened_form_hash("builder_chat_agent_prompt", chat_config)
+    st.session_state.setdefault("builder_chat_agent_prompt", agent_prompt)
 
     with components.bordered_panel(
         "Chat Prompt",
@@ -7960,7 +8730,7 @@ def _chat_settings_editor(
             },
         )
 
-    proposed_chat_config = {
+    proposed_chat_config: dict[str, Any] = {
         "agent_prompt": edited_prompt,
         "dataset_descriptions": _chat_description_map(edited_dataset_rows),
         "metric_descriptions": _chat_description_map(edited_metric_rows),
@@ -7980,19 +8750,24 @@ def _chat_settings_editor(
         draft_slot=draft_slot,
         status=draft_status,
         valid=True,
+        opened_hash=opened_hash,
         widget_prefixes=("builder_chat_",),
         help_text="Apply Chat With Data guidance to the active workspace.",
     ):
         try:
-            write_chat_with_data_config(
-                ctx.workspace,
-                agent_prompt=edited_prompt,
-                dataset_descriptions=proposed_chat_config["dataset_descriptions"],
-                metric_descriptions=proposed_chat_config["metric_descriptions"],
-            )
+            with builder.catalog_transaction(ctx.workspace):
+                _, current_chat = load_chat_with_data_config(ctx.workspace)
+                builder.require_unchanged("Chat guidance", current_chat, draft_status.baseline_hash)
+                write_chat_with_data_config(
+                    ctx.workspace,
+                    agent_prompt=edited_prompt,
+                    dataset_descriptions=proposed_chat_config["dataset_descriptions"],
+                    metric_descriptions=proposed_chat_config["metric_descriptions"],
+                )
             _complete_builder_apply(
                 status=draft_status,
                 scope="chat",
+                widget_prefixes=("builder_chat_",),
                 label="Chat guidance",
                 message="Chat guidance applied to the workspace.",
             )
@@ -8009,39 +8784,42 @@ def _settings_builder(ctx: ValueStreamContext, save_slot: Any, draft_slot: Any) 
     calendar = defaults.calendar
     known_grains = ["Day", "Week", "Month", "Quarter", "Year", "Summary"]
     grain_options = builder.dedupe([*known_grains, *calendar.grains])
+    baseline_settings = builder.workspace_settings_payload(ctx.catalog)
+    opened_hash = _opened_form_hash("builder_settings_workspace", baseline_settings)
+    # Restored drafts already own their widget values. Seed defaults only once.
+    st.session_state.setdefault("builder_settings_workspace", ctx.catalog.pipelines.workspace)
+    st.session_state.setdefault("builder_settings_time_zone", defaults.time_zone)
+    st.session_state.setdefault("builder_settings_calendar_grains", list(calendar.grains))
+    st.session_state.setdefault("builder_settings_week_start", calendar.week_start)
     with components.bordered_panel(
         "Workspace Defaults",
         "Edit shared defaults used by source processing and generated reports.",
     ):
         workspace_name = st.text_input(
             "Workspace Name",
-            value=ctx.catalog.pipelines.workspace,
             key="builder_settings_workspace",
             help=config_help.field_help("workspace.name"),
         )
         time_zone = st.text_input(
             "Time Zone",
-            value=defaults.time_zone,
             key="builder_settings_time_zone",
             help=config_help.field_help("workspace.time_zone"),
         )
         selected_grains = st.multiselect(
             "Calendar Grains",
             grain_options,
-            default=[grain for grain in calendar.grains if grain in grain_options],
             key="builder_settings_calendar_grains",
             help=config_help.field_help("workspace.calendar_grains"),
         )
         week_start = st.selectbox(
             "Week Start",
             ["monday", "sunday"],
-            index=builder.option_index(["monday", "sunday"], calendar.week_start),
             key="builder_settings_week_start",
             help=config_help.field_help("workspace.week_start"),
         )
 
     theme_text = yaml.safe_dump(ctx.catalog.dashboards.theme, sort_keys=False)
-    components.sync_text_area("builder_settings_theme_yaml", theme_text)
+    st.session_state.setdefault("builder_settings_theme_yaml", theme_text)
     theme: dict[str, Any] = {}
     theme_error: str | None = None
     with st.expander("Technical details · Dashboard theme YAML", expanded=False):
@@ -8065,13 +8843,6 @@ def _settings_builder(ctx: ValueStreamContext, save_slot: Any, draft_slot: Any) 
     st.caption("These values remain a session draft until you apply them to the workspace.")
     if not selected_grains:
         st.warning("Select at least one calendar grain.")
-    baseline_settings = {
-        "workspace_name": ctx.catalog.pipelines.workspace,
-        "time_zone": defaults.time_zone,
-        "calendar_grains": list(calendar.grains),
-        "week_start": calendar.week_start,
-        "dashboard_theme": ctx.catalog.dashboards.theme,
-    }
     proposed_settings = {
         "workspace_name": workspace_name,
         "time_zone": time_zone,
@@ -8088,7 +8859,9 @@ def _settings_builder(ctx: ValueStreamContext, save_slot: Any, draft_slot: Any) 
         save_slot=save_slot,
         draft_slot=draft_slot,
         status=draft_status,
+        opened_hash=opened_hash,
         valid=not theme_error and bool(selected_grains),
+        invalid_reason="Correct Theme YAML." if theme_error else "Select at least one time grain.",
         widget_prefixes=("builder_settings_",),
         help_text=(
             "Validate and apply workspace defaults and dashboard theme. Data Load remains "
@@ -8099,6 +8872,11 @@ def _settings_builder(ctx: ValueStreamContext, save_slot: Any, draft_slot: Any) 
             with builder.validated_catalog_transaction(
                 ctx.workspace, source_columns_by_id=_observed_source_columns()
             ):
+                builder.require_unchanged(
+                    "Workspace settings",
+                    builder.workspace_settings_payload(load(ctx.workspace)),
+                    draft_status.baseline_hash,
+                )
                 builder.write_workspace_settings(
                     ctx.workspace,
                     workspace_name=workspace_name,
@@ -8112,6 +8890,7 @@ def _settings_builder(ctx: ValueStreamContext, save_slot: Any, draft_slot: Any) 
                 scope="workspace_settings",
                 label="Workspace settings",
                 source_ids=[source.id for source in ctx.catalog.pipelines.sources],
+                widget_prefixes=("builder_settings_",),
                 message="Workspace settings applied. Use Data Load to refresh affected sources.",
             )
         except Exception as exc:  # pragma: no cover - Streamlit display path
@@ -8120,20 +8899,16 @@ def _settings_builder(ctx: ValueStreamContext, save_slot: Any, draft_slot: Any) 
             _render_apply_failure(exc)
 
 
-@st.fragment()
+# Draft links change the whole page. A fragment-only rerun would leave Export visible.
 def _export_current_workspace(ctx: ValueStreamContext, save_slot: Any) -> None:
-    save_slot.empty()
-    save_slot.success(
-        "Workspace current",
-        icon=":material/check_circle:",
-    )
-    st.write("### What happens next")
-    _render_outcome_handoff()
-    st.write("### Current workspace validation")
-    _begin_source_inspection_scope()
-    _render_validation_sample_panel(ctx)
-    validation = _builder_catalog_validation(ctx)
-    components.render_validation_summary(validation.issues, ok=validation.ok)
+    pending = len(st.session_state.get(builder.BUILDER_DRAFTS_KEY, {}))
+    if pending:
+        save_slot.warning(f"{pending} unapplied {'draft' if pending == 1 else 'drafts'} excluded")
+    elif ctx.validation.ok:
+        save_slot.success("Workspace current", icon=":material/check_circle:")
+    if st.session_state.get(BUILDER_LAST_OUTCOME_KEY):
+        st.write("### What happens next")
+        _render_outcome_handoff(ctx)
     filenames = [
         "pipelines.yaml",
         "processors.yaml",
@@ -8147,7 +8922,8 @@ def _export_current_workspace(ctx: ValueStreamContext, save_slot: Any) -> None:
             file_text[filename] = path.read_text(encoding="utf-8")
 
     st.write("### Download catalog files")
-    st.caption("Downloads are available before the optional file previews.")
+    st.caption("Downloads include only applied changes.")
+    _render_draft_links(ctx)
     download_cols = st.columns(2)
     for index, filename in enumerate(filenames):
         with download_cols[index % 2]:
@@ -8158,10 +8934,17 @@ def _export_current_workspace(ctx: ValueStreamContext, save_slot: Any) -> None:
                     file_name=filename,
                     mime="text/yaml",
                     key=f"builder_download_{filename}",
+                    on_click="ignore",
                     width="stretch",
                 )
             else:
                 st.warning(f"{filename} does not exist.")
+
+    st.write("### Current workspace validation")
+    _begin_source_inspection_scope()
+    _render_validation_sample_panel(ctx)
+    validation = _builder_catalog_validation(ctx)
+    components.render_validation_summary(validation.issues, ok=validation.ok)
 
     st.write("### Technical details")
     st.caption("File previews are collapsed so large catalogs do not bury the actions above.")
@@ -8180,7 +8963,7 @@ def _metric_mode_options(metric_names: list[str]) -> list[str]:
 
 
 def _queue_metric_refresh(
-    session_state: MutableMapping[str, Any],
+    session_state: MutableMapping[str, Any] | SessionStateProxy,
     *,
     metric_id: str,
     metric_def: Mapping[str, Any],
@@ -8200,7 +8983,7 @@ def _queue_metric_refresh(
 
 
 def _consume_pending_metric_refresh(
-    session_state: MutableMapping[str, Any],
+    session_state: MutableMapping[str, Any] | SessionStateProxy,
     metric_defs_by_name: Mapping[str, Mapping[str, Any]],
 ) -> dict[str, Any]:
     """Restore the editor selection after a write-triggered full app rerun."""
@@ -8233,8 +9016,6 @@ def _render_metric_write_feedback(feedback: Mapping[str, Any]) -> None:
     if issue_lines:
         st.warning(f"{message} The catalog still needs attention.")
         st.code("\n".join(issue_lines), language="text")
-    else:
-        st.success(message, icon=":material/check_circle:")
     materialization = feedback.get("materialization")
     if not isinstance(materialization, Mapping):
         return
@@ -8250,12 +9031,6 @@ def _render_metric_write_feedback(feedback: Mapping[str, Any]) -> None:
     proposed_hash = str(materialization.get("proposed_computation_hash", "") or "")
     if current_hash and proposed_hash:
         st.caption(f"Processor computation hash: `{current_hash[:12]}` → `{proposed_hash[:12]}`.")
-    st.link_button(
-        "Open Data Load to materialize",
-        "/data_load",
-        icon=":material/database_upload:",
-        type="primary",
-    )
 
 
 def _processor_choice_label(value: str, processors_by_id: dict[str, model.Processor]) -> str:
@@ -8366,6 +9141,7 @@ def _metric_edit_choice_for_filters(
     valid_processors: set[str],
     fallback_metric: str,
     selected_metric: str,
+    *,
     source: str,
     kind: str,
 ) -> tuple[str, str, str]:
@@ -8387,7 +9163,7 @@ def _metric_edit_choice_for_filters(
 
 
 def _sync_metric_edit_controls(
-    session_state: MutableMapping[str, Any],
+    session_state: MutableMapping[str, Any] | SessionStateProxy,
     metric_defs_by_name: Mapping[str, Mapping[str, Any]],
     processor_ids: list[str],
 ) -> list[str]:
@@ -8398,8 +9174,7 @@ def _sync_metric_edit_controls(
         [
             name
             for name, metric_def in metric_defs_by_name.items()
-            if str(metric_def.get("processor", "") or "") in valid_processors
-            and str(metric_def.get("kind", "") or "")
+            if str(metric_def.get("kind", "") or "")
         ],
         key=lambda name: (
             _metric_choice_label_from_definition(name, metric_defs_by_name[name]).casefold(),
@@ -8426,8 +9201,8 @@ def _sync_metric_edit_controls(
             valid_processors,
             editable_metric_names[0],
             selected_metric,
-            source,
-            kind,
+            source=source,
+            kind=kind,
         )
     elif selected_metric in editable_metric_names:
         source, kind = _metric_edit_source_kind(metric_defs_by_name, selected_metric)
@@ -8437,8 +9212,8 @@ def _sync_metric_edit_controls(
             valid_processors,
             editable_metric_names[0],
             selected_metric,
-            source,
-            kind,
+            source=source,
+            kind=kind,
         )
     else:
         selected_metric = editable_metric_names[0]
@@ -8487,6 +9262,16 @@ def _page_choice_label(value: str, pages_by_id: dict[str, model.DashboardPage]) 
         return "New page"
     page = pages_by_id[value]
     return f"{page.title} ({page.id})" if page.title else page.id
+
+
+def _metric_option_labels(catalog: model.Catalog) -> dict[str, str]:
+    """Qualify duplicate display names once per selector, including case variants."""
+    labels = {name: _metric_choice_label(catalog, name) for name in catalog.metrics.metrics}
+    counts = Counter(label.casefold() for label in labels.values())
+    return {
+        name: f"{label} · {name}" if counts[label.casefold()] > 1 else label
+        for name, label in labels.items()
+    }
 
 
 def _metric_choice_label(catalog: model.Catalog, metric_name: str) -> str:
@@ -9229,14 +10014,28 @@ def _source_inspection_scope() -> dict[str, Any]:
     if isinstance(raw, dict):
         return raw
     _begin_source_inspection_scope()
-    return st.session_state[BUILDER_SOURCE_INSPECTION_SCOPE_KEY]
+    scope: dict[str, Any] = st.session_state[BUILDER_SOURCE_INSPECTION_SCOPE_KEY]
+    return scope
 
 
 # Observed physical columns and optional create-source schema previews live
 # outside the builder_* namespace so draft registry snapshots and JSON
 # checkpoints never capture them.
 VS_OBSERVED_SOURCE_COLUMNS_KEY = "vs_observed_source_columns"
+VS_OBSERVED_SOURCE_KEYS = "vs_observed_source_keys"
 VS_SOURCE_SAMPLE_SCHEMAS_KEY = "vs_source_sample_schemas"
+
+
+def suggested_timestamp(fields: list[str]) -> str:
+    by_name = {field.casefold(): field for field in fields}
+    return next(
+        (
+            by_name[name]
+            for name in ("outcometime", "outcomedate", "timestamp", "event_time", "date")
+            if name in by_name
+        ),
+        "",
+    )
 
 
 def _render_source_sample_schema_step(
@@ -9255,7 +10054,11 @@ def _render_source_sample_schema_step(
         st.session_state[VS_SOURCE_SAMPLE_SCHEMAS_KEY] = stored_by_source
     stored = stored_by_source.get(source.id)
     loaded_schema: list[list[str]] = []
-    if isinstance(stored, dict) and stored.get("source_hash") == candidate_hash:
+    if (
+        isinstance(stored, dict)
+        and stored.get("source_hash") == candidate_hash
+        and _sample_is_current(stored.get("inspection"), ctx.workspace)
+    ):
         raw_schema = stored.get("raw_schema")
         if isinstance(raw_schema, list):
             loaded_schema = [
@@ -9283,8 +10086,11 @@ def _render_source_sample_schema_step(
                 loaded_schema = [[name, dtype] for name, dtype in result.raw_schema]
                 stored_by_source[source.id] = {
                     "source_hash": candidate_hash,
+                    "inspection": result.key,
                     "raw_schema": loaded_schema,
                 }
+                if loaded_schema != (stored or {}).get("raw_schema"):
+                    st.rerun()
             else:
                 stored_by_source.pop(source.id, None)
                 loaded_schema = []
@@ -9309,10 +10115,46 @@ def _render_source_sample_schema_step(
 def _record_observed_source_columns(source_id: str, result: SourceInspectionResult) -> None:
     """Remember one source's raw pre-transform columns for apply validation."""
 
-    if result.error_kind or not result.raw_schema:
-        return
     stored = st.session_state.setdefault(VS_OBSERVED_SOURCE_COLUMNS_KEY, {})
+    identities = st.session_state.setdefault(VS_OBSERVED_SOURCE_KEYS, {})
+    if result.error_kind or not result.raw_schema:
+        stored.pop(source_id, None)
+        identities.pop(source_id, None)
+        return
     stored[source_id] = [name for name, _dtype in result.raw_schema]
+    identities[source_id] = result.key
+
+
+def _prune_observed_schemas(ctx: ValueStreamContext) -> None:
+    """Forget observed schemas when the workspace or source definition changes."""
+    identities = st.session_state.get(VS_OBSERVED_SOURCE_KEYS, {})
+    if not identities:
+        return
+    sources = {source.id: source for source in ctx.catalog.pipelines.sources}
+    workspace = str(ctx.workspace.resolve())
+    for source_id, key in list(identities.items()):
+        source = sources.get(source_id)
+        if (
+            source is not None
+            and key.workspace == workspace
+            and key.source_hash == config_canonical.config_hash(source)
+        ):
+            continue
+        identities.pop(source_id)
+        st.session_state.get(VS_OBSERVED_SOURCE_COLUMNS_KEY, {}).pop(source_id, None)
+
+
+def _sample_is_current(key: SourceInspectionKey | None, workspace: Path | None = None) -> bool:
+    if key is None or (workspace is not None and key.workspace != str(workspace.resolve())):
+        return False
+    try:
+        for identity in key.files:
+            stat = Path(identity.path).stat()
+            if stat.st_size != identity.size or stat.st_mtime_ns != identity.modified_ns:
+                return False
+    except OSError:
+        return False
+    return True
 
 
 def _observed_source_columns() -> dict[str, list[str]]:
@@ -9325,6 +10167,12 @@ def _observed_source_columns() -> dict[str, list[str]]:
     raw = st.session_state.get(VS_OBSERVED_SOURCE_COLUMNS_KEY)
     if not isinstance(raw, dict):
         return {}
+    # A fragment can apply without a full Builder rerun after a file changes.
+    identities = st.session_state.get(VS_OBSERVED_SOURCE_KEYS, {})
+    for source_id, inspection in list(identities.items()):
+        if not _sample_is_current(inspection):
+            raw.pop(source_id, None)
+            identities.pop(source_id, None)
     return {
         str(source_id): [str(column) for column in columns]
         for source_id, columns in raw.items()

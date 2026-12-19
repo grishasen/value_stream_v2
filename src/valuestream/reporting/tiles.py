@@ -361,7 +361,11 @@ def _processor_group_columns(
     if metric is None:
         return candidates
     processor = next(
-        (candidate for candidate in catalog.processors.processors if candidate.id == metric.processor),
+        (
+            candidate
+            for candidate in catalog.processors.processors
+            if candidate.id == metric.processor
+        ),
         None,
     )
     if processor is None:
@@ -379,7 +383,11 @@ def _processor_for_metric(catalog: model.Catalog, metric_name: str) -> model.Pro
     if metric is None:
         return None
     return next(
-        (candidate for candidate in catalog.processors.processors if candidate.id == metric.processor),
+        (
+            candidate
+            for candidate in catalog.processors.processors
+            if candidate.id == metric.processor
+        ),
         None,
     )
 

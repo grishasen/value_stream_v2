@@ -4,18 +4,23 @@ from __future__ import annotations
 
 import ast
 import copy
+import json
 import logging
 from contextlib import nullcontext
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Literal
 
 import plotly.io as pio  # type: ignore[import-untyped]
 import polars as pl
 import pytest
 import streamlit as st
 import yaml
+from streamlit.elements.lib import policies
 from streamlit.testing.v1 import AppTest
 
+from tests.ui_fixtures import app_test, stub_context
 from valuestream.charts.recipes import RECIPES
 from valuestream.config import canonical, model
 from valuestream.config.loader import load
@@ -24,7 +29,21 @@ from valuestream.expr import parser as expr_parser
 from valuestream.query import executor
 from valuestream.states import kll, topk
 from valuestream.ui import builder, builder_checkpoint, dimension_profile, forms, theme
-from valuestream.ui.pages import config_builder
+from valuestream.ui.context import load_context
+from valuestream.ui.instrumentation import (
+    AuthoringEvent,
+    AuthoringOutcome,
+    AuthoringStage,
+    AuthoringWorkflow,
+)
+from valuestream.ui.views import config_builder
+from valuestream.ui.views.config_builder import (
+    _builder_steps,
+    _render_dashboard_manager,
+    _render_report_library_browser,
+    _render_report_library_chart_group,
+    _tile_option_key,
+)
 
 
 @pytest.mark.unit
@@ -122,7 +141,9 @@ def test_builder_create_template_stays_clean_until_edited_and_discard_resets_it(
         widget_prefixes=("builder_proc_",),
     )
     assert dirty.dirty
-    assert list(state[builder.BUILDER_DRAFTS_KEY]) == ["processor:new"]
+    registry = state[builder.BUILDER_DRAFTS_KEY]
+    assert isinstance(registry, dict)
+    assert list(registry) == ["processor:new"]
 
     builder.discard_builder_draft(
         state,
@@ -147,16 +168,12 @@ def test_builder_create_template_stays_clean_until_edited_and_discard_resets_it(
 @pytest.mark.unit
 def test_discarded_create_draft_continues_on_the_first_click() -> None:
     def app() -> None:
-        import streamlit as st
-
-        from valuestream.ui import builder
-        from valuestream.ui.pages import config_builder as page
-
         st.session_state.setdefault("builder_step", "Processors")
+        config_builder._render_step_navigation(st.session_state["builder_step"])
         st.session_state.setdefault("builder_processor_mode", "Create New Processor")
         save_slot = st.empty()
         draft_slot = st.empty()
-        page._claim_fragment_action_slots(save_slot, draft_slot)
+        config_builder._claim_fragment_action_slots(save_slot, draft_slot)
         description = st.text_input(
             "Description",
             value="",
@@ -168,7 +185,7 @@ def test_discarded_create_draft_continues_on_the_first_click() -> None:
             "builder_proc_template_baseline",
             {"id": "template", "description": description},
         )
-        page._render_editor_primary_action(
+        config_builder._render_editor_primary_action(
             save_slot=save_slot,
             draft_slot=draft_slot,
             status=status,
@@ -178,7 +195,7 @@ def test_discarded_create_draft_continues_on_the_first_click() -> None:
             help_text="Apply test processor",
         )
 
-    rendered = AppTest.from_function(app).run()
+    rendered = app_test(app).run()
     rendered = rendered.text_input[0].set_value("QA processor").run()
     assert any(button.label == "Apply to workspace" for button in rendered.button)
 
@@ -263,7 +280,9 @@ def test_builder_draft_registry_preserves_and_discards_step_state() -> None:
     state.pop("builder_source_id_ih")
     assert builder.restore_builder_draft(state, status.key)
     assert state["builder_source_id_ih"] == "events"
-    assert builder.registered_builder_draft(state, status.key)["draft_payload"] == {"id": "events"}
+    restored = builder.registered_builder_draft(state, status.key)
+    assert restored is not None
+    assert restored["draft_payload"] == {"id": "events"}
 
     builder.discard_builder_draft(
         state,
@@ -282,7 +301,9 @@ def test_builder_step_draft_can_be_restored_after_navigation() -> None:
         """
 import streamlit as st
 from valuestream.ui import builder
-from valuestream.ui.pages.config_builder import _render_editor_primary_action
+from valuestream.ui.views.config_builder import _render_editor_primary_action, _render_step_navigation
+
+_render_step_navigation("Sources")
 
 def move(step):
     st.session_state["draft_test_step"] = step
@@ -321,7 +342,7 @@ else:
 
     app = app.text_input[0].set_value("Session proposal").run()
     assert not app.exception
-    assert [button.label for button in app.button].count("Continue") == 0
+    assert [button.label for button in app.button].count("Continue") == 1
     assert [button.label for button in app.button].count("Apply to workspace") == 1
 
     app = next(button for button in app.button if button.label == "Leave editor").click().run()
@@ -482,10 +503,10 @@ def test_builder_apply_event_records_materialization_requirement(
     )
 
     assert captured["state"] is session_state
-    assert captured["event"].value == "applied"  # type: ignore[union-attr]
-    assert captured["workflow"].value == "builder"  # type: ignore[union-attr]
-    assert captured["stage"].value == "apply"  # type: ignore[union-attr]
-    assert captured["outcome"].value == "success"  # type: ignore[union-attr]
+    assert captured["event"] is AuthoringEvent.APPLIED
+    assert captured["workflow"] is AuthoringWorkflow.BUILDER
+    assert captured["stage"] is AuthoringStage.APPLY
+    assert captured["outcome"] is AuthoringOutcome.SUCCESS
     assert captured["requires_data_run"] is requires_data_run
 
 
@@ -496,17 +517,12 @@ def test_builder_ready_review_and_apply_events_are_ordered_and_private(
     caplog.set_level(logging.INFO)
 
     def app() -> None:
-        import streamlit as st
-
-        from valuestream.ui import builder
-        from valuestream.ui.pages import config_builder as page
-
         status = builder.builder_draft_status(
             "source:private",
             {"description": "baseline"},
             {"description": "PRIVATE-CUSTOMER-42"},
         )
-        if page._render_editor_primary_action(
+        if config_builder._render_editor_primary_action(
             save_slot=st.empty(),
             draft_slot=st.empty(),
             status=status,
@@ -514,9 +530,9 @@ def test_builder_ready_review_and_apply_events_are_ordered_and_private(
             widget_prefixes=("builder_private_",),
             help_text="Apply the test proposal.",
         ):
-            page._record_builder_applied(builder.builder_apply_outcome("Private object"))
+            config_builder._record_builder_applied(builder.builder_apply_outcome("Private object"))
 
-    rendered = AppTest.from_function(app).run()
+    rendered = app_test(app).run()
     rendered = (
         next(button for button in rendered.button if button.label == "Apply to workspace")
         .click()
@@ -556,10 +572,10 @@ def test_builder_apply_failure_uses_only_allowlisted_outcomes(
 
     config_builder._record_builder_apply_failed(error)
 
-    assert captured["event"].value == "failed"  # type: ignore[union-attr]
-    assert captured["workflow"].value == "builder"  # type: ignore[union-attr]
-    assert captured["stage"].value == "apply"  # type: ignore[union-attr]
-    assert captured["outcome"].value == expected  # type: ignore[union-attr]
+    assert captured["event"] is AuthoringEvent.FAILED
+    assert captured["workflow"] is AuthoringWorkflow.BUILDER
+    assert captured["stage"] is AuthoringStage.APPLY
+    assert captured["outcome"] is AuthoringOutcome(expected)
     assert all("PRIVATE" not in str(value) for value in captured.values())
 
 
@@ -580,6 +596,7 @@ def test_builder_preserves_unresolved_data_refresh_across_later_applies(
     config_builder._store_builder_apply_outcome(builder.builder_apply_outcome("Executive report"))
 
     pending = session_state[config_builder.BUILDER_LAST_OUTCOME_KEY]
+    assert isinstance(pending, dict)
     assert pending["action"] == "run_data"
     assert pending["source_ids"] == ("ih",)
 
@@ -592,6 +609,7 @@ def test_builder_preserves_unresolved_data_refresh_across_later_applies(
     )
 
     merged = session_state[config_builder.BUILDER_LAST_OUTCOME_KEY]
+    assert isinstance(merged, dict)
     assert merged["action"] == "run_data"
     assert merged["source_ids"] == ("customers", "ih")
 
@@ -649,12 +667,9 @@ def test_builder_navigation_supports_jump_back_and_continue(tmp_path: Path) -> N
     _write_builder_catalog(tmp_path)
 
     def app(workspace: str) -> None:
-        from valuestream.ui.context import load_context
-        from valuestream.ui.pages.config_builder import _builder_steps
-
         _builder_steps(load_context(workspace))
 
-    rendered = AppTest.from_function(app, kwargs={"workspace": str(tmp_path)}).run()
+    rendered = app_test(app, workspace=str(tmp_path)).run()
 
     assert not rendered.exception
     labels = [button.label for button in rendered.button]
@@ -674,7 +689,7 @@ def test_builder_navigation_supports_jump_back_and_continue(tmp_path: Path) -> N
 
     assert not rendered.exception
     assert rendered.session_state["builder_step"] == "Export current workspace"
-    assert {item.label for item in rendered.get("download_button")} == {
+    assert {item.label for item in rendered.download_button} == {
         "Download pipelines.yaml",
         "Download processors.yaml",
         "Download metrics.yaml",
@@ -689,12 +704,9 @@ def test_new_processor_template_is_clean_and_apply_reopens_clean_object(tmp_path
     _write_builder_catalog(tmp_path)
 
     def app(workspace: str) -> None:
-        from valuestream.ui.context import load_context
-        from valuestream.ui.pages.config_builder import _builder_steps
-
         _builder_steps(load_context(workspace))
 
-    rendered = AppTest.from_function(app, kwargs={"workspace": str(tmp_path)}).run()
+    rendered = app_test(app, workspace=str(tmp_path)).run()
     jump = next(item for item in rendered.selectbox if item.label == "Jump to step")
     rendered = jump.set_value("Processors").run()
     rendered = (
@@ -741,12 +753,9 @@ def test_builder_edit_selectors_lead_with_stable_id_and_keep_human_context(
     _write_builder_catalog(tmp_path)
 
     def app(workspace: str) -> None:
-        from valuestream.ui.context import load_context
-        from valuestream.ui.pages.config_builder import _builder_steps
-
         _builder_steps(load_context(workspace))
 
-    rendered = AppTest.from_function(app, kwargs={"workspace": str(tmp_path)}).run()
+    rendered = app_test(app, workspace=str(tmp_path)).run()
     jump = next(item for item in rendered.selectbox if item.label == "Jump to step")
     rendered = jump.set_value("Sources").run()
     source = next(item for item in rendered.selectbox if item.label == "Source")
@@ -770,12 +779,9 @@ def test_new_source_is_created_from_configuration_builder(tmp_path: Path) -> Non
     _write_builder_catalog(tmp_path)
 
     def app(workspace: str) -> None:
-        from valuestream.ui.context import load_context
-        from valuestream.ui.pages.config_builder import _builder_steps
-
         _builder_steps(load_context(workspace))
 
-    rendered = AppTest.from_function(app, kwargs={"workspace": str(tmp_path)}).run()
+    rendered = app_test(app, workspace=str(tmp_path)).run()
     jump = next(item for item in rendered.selectbox if item.label == "Jump to step")
     rendered = jump.set_value("Sources").run()
     rendered = (
@@ -823,12 +829,9 @@ def test_empty_workspace_sources_step_opens_create_editor(tmp_path: Path) -> Non
     builder.ensure_minimum_workspace(tmp_path)
 
     def app(workspace: str) -> None:
-        from valuestream.ui.context import load_context
-        from valuestream.ui.pages.config_builder import _builder_steps
-
         _builder_steps(load_context(workspace))
 
-    rendered = AppTest.from_function(app, kwargs={"workspace": str(tmp_path)}).run()
+    rendered = app_test(app, workspace=str(tmp_path)).run()
     jump = next(item for item in rendered.selectbox if item.label == "Jump to step")
     rendered = jump.set_value("Sources").run()
 
@@ -839,7 +842,7 @@ def test_empty_workspace_sources_step_opens_create_editor(tmp_path: Path) -> Non
     reader = next(item for item in rendered.selectbox if item.label == "Reader")
     assert reader.value == "parquet"
     assert any(button.label == "Load sample" for button in rendered.button)
-    assert not any(item.label == "Add source" for item in rendered.get("link_button"))
+    assert not any(item.label == "Add source" for item in rendered.link_button)
 
 
 @pytest.mark.unit
@@ -856,12 +859,9 @@ def test_create_source_load_sample_populates_schema_controls(tmp_path: Path) -> 
     ).write_parquet(data_dir / "sample.parquet")
 
     def app(workspace: str) -> None:
-        from valuestream.ui.context import load_context
-        from valuestream.ui.pages.config_builder import _builder_steps
-
         _builder_steps(load_context(workspace))
 
-    rendered = AppTest.from_function(app, kwargs={"workspace": str(tmp_path)}).run()
+    rendered = app_test(app, workspace=str(tmp_path)).run()
     jump = next(item for item in rendered.selectbox if item.label == "Jump to step")
     rendered = jump.set_value("Sources").run()
 
@@ -893,7 +893,7 @@ def test_create_source_load_sample_populates_schema_controls(tmp_path: Path) -> 
 
     description = next(item for item in rendered.text_area if item.label == "Description")
     rendered = description.set_value("Temporary description").run()
-    timestamp = next(item for item in rendered.text_input if item.label == "Timestamp Column")
+    timestamp = next(item for item in rendered.selectbox if item.label == "Timestamp Column")
     rendered = timestamp.set_value("OutcomeTime").run()
     materialize = next(item for item in rendered.toggle if item.label == "Materialize Transforms")
     rendered = materialize.set_value(True).run()
@@ -905,13 +905,13 @@ def test_create_source_load_sample_populates_schema_controls(tmp_path: Path) -> 
     assert not rendered.exception
     assert any(button.label == "Load sample" for button in rendered.button)
     description = next(item for item in rendered.text_area if item.label == "Description")
-    timestamp = next(item for item in rendered.text_input if item.label == "Timestamp Column")
+    timestamp_input = next(item for item in rendered.text_input if item.label == "Timestamp Column")
     materialize = next(item for item in rendered.toggle if item.label == "Materialize Transforms")
     rename = next(
         item for item in rendered.toggle if item.label == "Use Rename / Capitalize Transform"
     )
     assert description.value == ""
-    assert timestamp.value == ""
+    assert timestamp_input.value == ""
     assert materialize.value is False
     assert rename.value is False
     natural_key = next(item for item in rendered.multiselect if item.label == "Natural Key")
@@ -948,15 +948,10 @@ def test_workspace_health_can_load_sample_for_schema_aware_validation(tmp_path: 
     ).write_parquet(data_dir / "sample.parquet")
 
     def app(workspace: str) -> None:
-        import streamlit as st
-
-        from valuestream.ui.context import load_context
-        from valuestream.ui.pages.config_builder import _builder_steps
-
         st.session_state.setdefault("builder_step", "Workspace Health")
         _builder_steps(load_context(workspace))
 
-    rendered = AppTest.from_function(app, kwargs={"workspace": str(tmp_path)}).run()
+    rendered = app_test(app, workspace=str(tmp_path)).run()
 
     assert not rendered.exception
     assert any("ActionContext" in str(item.value) for item in rendered.error)
@@ -991,11 +986,6 @@ def test_workspace_health_can_load_sample_for_schema_aware_validation(tmp_path: 
 @pytest.mark.unit
 def test_deleted_source_editor_state_is_cleared_before_create_mode() -> None:
     def app() -> None:
-        import streamlit as st
-
-        from valuestream.ui import builder
-        from valuestream.ui.pages import config_builder
-
         st.session_state[builder.BUILDER_DRAFTS_KEY] = {
             "source:ih": {"widget_state": {"builder_source_desc_ih": "Deleted"}},
             "metric:keep": {"widget_state": {}},
@@ -1010,7 +1000,7 @@ def test_deleted_source_editor_state_is_cleared_before_create_mode() -> None:
 
         config_builder._clear_deleted_source_editor_state("ih")
 
-    rendered = AppTest.from_function(app).run()
+    rendered = app_test(app).run()
 
     assert not rendered.exception
     assert "builder_source_mode" not in rendered.session_state
@@ -1026,15 +1016,10 @@ def test_source_raw_ast_mode_has_editable_validated_yaml(tmp_path: Path) -> None
     _write_builder_catalog(tmp_path)
 
     def app(workspace: str) -> None:
-        import streamlit as st
-
-        from valuestream.ui.context import load_context
-        from valuestream.ui.pages.config_builder import _builder_steps
-
         st.session_state.setdefault("builder_step", "Sources")
         _builder_steps(load_context(workspace))
 
-    rendered = AppTest.from_function(app, kwargs={"workspace": str(tmp_path)}).run()
+    rendered = app_test(app, workspace=str(tmp_path)).run()
     filter_mode = next(item for item in rendered.segmented_control if item.label == "Filter Mode")
     rendered = filter_mode.set_value("Raw AST").run()
 
@@ -1064,12 +1049,9 @@ def test_processor_delete_dialog_uses_human_labels_and_cancel_is_read_only(
     before = {path: path.read_bytes() for path in paths}
 
     def app(workspace: str) -> None:
-        from valuestream.ui.context import load_context
-        from valuestream.ui.pages.config_builder import _builder_steps
-
         _builder_steps(load_context(workspace))
 
-    rendered = AppTest.from_function(app, kwargs={"workspace": str(tmp_path)}).run()
+    rendered = app_test(app, workspace=str(tmp_path)).run()
     jump = next(item for item in rendered.selectbox if item.label == "Jump to step")
     rendered = jump.set_value("Processors").run(timeout=15)
     rendered = (
@@ -1103,12 +1085,9 @@ def test_metric_delete_dialog_requires_explicit_tile_choice_and_cancel_is_read_o
     before = {path: path.read_bytes() for path in paths}
 
     def app(workspace: str) -> None:
-        from valuestream.ui.context import load_context
-        from valuestream.ui.pages.config_builder import _builder_steps
-
         _builder_steps(load_context(workspace))
 
-    rendered = AppTest.from_function(app, kwargs={"workspace": str(tmp_path)}).run()
+    rendered = app_test(app, workspace=str(tmp_path)).run()
     jump = next(item for item in rendered.selectbox if item.label == "Jump to step")
     rendered = jump.set_value("Metrics").run(timeout=15)
     rendered = (
@@ -1154,12 +1133,9 @@ def test_new_processor_empty_entity_fallback_is_explicit(tmp_path: Path) -> None
     processors_path.write_text(yaml.safe_dump(processors, sort_keys=False), encoding="utf-8")
 
     def app(workspace: str) -> None:
-        from valuestream.ui.context import load_context
-        from valuestream.ui.pages.config_builder import _builder_steps
-
         _builder_steps(load_context(workspace))
 
-    rendered = AppTest.from_function(app, kwargs={"workspace": str(tmp_path)}).run()
+    rendered = app_test(app, workspace=str(tmp_path)).run()
     jump = next(item for item in rendered.selectbox if item.label == "Jump to step")
     rendered = jump.set_value("Processors").run()
     rendered = (
@@ -1190,12 +1166,9 @@ def test_builder_metric_mode_switch_can_fill_claimed_fragment_slots(tmp_path: Pa
     )
 
     def app(workspace: str) -> None:
-        from valuestream.ui.context import load_context
-        from valuestream.ui.pages.config_builder import _builder_steps
-
         _builder_steps(load_context(workspace))
 
-    rendered = AppTest.from_function(app, kwargs={"workspace": str(tmp_path)}).run()
+    rendered = app_test(app, workspace=str(tmp_path)).run()
     jump = next(item for item in rendered.selectbox if item.label == "Jump to step")
     rendered = jump.set_value("Metrics").run()
     rendered = (
@@ -1215,12 +1188,9 @@ def test_metric_from_scratch_template_and_post_apply_editor_are_clean(tmp_path: 
     _write_builder_catalog(tmp_path)
 
     def app(workspace: str) -> None:
-        from valuestream.ui.context import load_context
-        from valuestream.ui.pages.config_builder import _builder_steps
-
         _builder_steps(load_context(workspace))
 
-    rendered = AppTest.from_function(app, kwargs={"workspace": str(tmp_path)}).run()
+    rendered = app_test(app, workspace=str(tmp_path)).run()
     jump = next(item for item in rendered.selectbox if item.label == "Jump to step")
     rendered = jump.set_value("Metrics").run()
     create_from = next(item for item in rendered.segmented_control if item.label == "Create from")
@@ -1255,6 +1225,7 @@ def test_metric_from_scratch_template_and_post_apply_editor_are_clean(tmp_path: 
     metrics = load(tmp_path).metrics.metrics
     assert len(metrics) == 2
     assert "engagement_metric_qa_rate" in metrics
+    assert metrics["engagement_metric_qa_rate"].display is not None
     assert metrics["engagement_metric_qa_rate"].display.label == "QA rate"
 
 
@@ -1263,12 +1234,9 @@ def test_invalid_metric_draft_does_not_block_continue(tmp_path: Path) -> None:
     _write_builder_catalog(tmp_path)
 
     def app(workspace: str) -> None:
-        from valuestream.ui.context import load_context
-        from valuestream.ui.pages.config_builder import _builder_steps
-
         _builder_steps(load_context(workspace))
 
-    rendered = AppTest.from_function(app, kwargs={"workspace": str(tmp_path)}).run()
+    rendered = app_test(app, workspace=str(tmp_path)).run()
     jump = next(item for item in rendered.selectbox if item.label == "Jump to step")
     rendered = jump.set_value("Metrics").run()
     create_from = next(item for item in rendered.segmented_control if item.label == "Create from")
@@ -1506,7 +1474,7 @@ def test_canonical_frequency_state_grid_is_read_only(
     app = AppTest.from_string(
         f"""
 from valuestream.ui import builder
-from valuestream.ui.pages import config_builder
+from valuestream.ui.views import config_builder
 
 definition = {{"outcome": {outcome!r}}}
 config_builder._render_canonical_state_grid(
@@ -1519,7 +1487,7 @@ config_builder._render_canonical_state_grid(
     # A read-only dataframe, never the editable grid or its Add state control.
     assert not app.get("data_editor")
     assert not app.button
-    frame = app.get("dataframe")[0].value
+    frame = app.dataframe[0].value
     assert list(frame.columns) == builder.FREQUENCY_STATE_EDITOR_COLUMNS
     assert list(frame["State"]) == ["Positives", "Negatives"]
     assert list(frame["Outcome"]) == ["positive", "negative"]
@@ -1540,7 +1508,7 @@ class _StubColumn:
     def __enter__(self) -> _StubColumn:
         return self
 
-    def __exit__(self, *_exc: object) -> bool:
+    def __exit__(self, *_exc: object) -> Literal[False]:
         return False
 
     def __getattr__(self, name: str) -> object:
@@ -1568,7 +1536,9 @@ def _stub_frequency_widgets(
 
     def fake_multiselect(label: str, options: list[str], **kwargs: object) -> list[str]:
         captured.update(label=label, options=options, **kwargs)
-        return list(kwargs["default"])  # type: ignore[arg-type]
+        default = kwargs["default"]
+        assert isinstance(default, (list, tuple))
+        return list(default)
 
     monkeypatch.setattr(forms.st, "write", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(
@@ -2695,6 +2665,7 @@ def test_tile_field_controls_show_gauge_facet_selectors(
 def test_metric_owned_y_charts_use_metric_output_selector_instead_of_free_y(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    *,
     chart_kind: str,
     defaults: dict[str, str],
     expected_fields: dict[str, str],
@@ -2913,8 +2884,8 @@ def test_combo_uses_primary_metric_and_filters_y2_to_compatible_metrics() -> Non
         {"secondary_metric": "Impression_Count"},
         ["", "Channel", "Clicked_Count", "Impression_Count"],
         {},
-        catalog,
-        "FunnelClicks",
+        catalog=catalog,
+        metric_name="FunnelClicks",
     ) == ["", "FunnelImpressions"]
 
     tile = builder.build_tile(
@@ -3062,8 +3033,8 @@ def test_interval_value_and_error_controls_offer_only_metric_outputs() -> None:
                 {field_name: "Channel"},
                 ["", "Day", "Channel", "CustomerType", *expected],
                 {},
-                catalog,
-                "DefaultBannerLift",
+                catalog=catalog,
+                metric_name="DefaultBannerLift",
             )
             == field_expected
         )
@@ -4150,7 +4121,7 @@ def test_source_field_options_apply_rename_capitalize_to_reader_columns(monkeypa
             ],
         }
     )
-    ctx = SimpleNamespace(
+    ctx = stub_context(
         catalog=SimpleNamespace(processors=SimpleNamespace(processors=[])),
         workspace=Path("."),
     )
@@ -4234,7 +4205,7 @@ def test_source_apply_inspects_current_draft_identity_for_effective_fields(
             }
         ),
     )
-    ctx = SimpleNamespace(workspace=tmp_path)
+    ctx = stub_context(workspace=tmp_path)
 
     source_columns = config_builder._source_columns_for_apply(ctx, source_def)
 
@@ -4252,6 +4223,7 @@ def test_source_apply_inspects_current_draft_identity_for_effective_fields(
 
     created = load(tmp_path).pipelines.sources[0]
     assert created.id == "ih"
+    assert isinstance(created.transforms[1], model.DeriveColumn)
     assert created.transforms[1].output == "ChannelCopy"
 
 
@@ -4269,7 +4241,7 @@ def test_source_inspection_shares_reads_and_invalidates_on_file_or_source_change
             "schema": {"natural_key": ["CustomerID"]},
         }
     )
-    ctx = SimpleNamespace(workspace=tmp_path)
+    ctx = stub_context(workspace=tmp_path)
     calls = {"discover": 0, "read": 0, "cleanup": 0, "status": 0}
     status_updates: list[dict[str, object]] = []
 
@@ -4343,7 +4315,7 @@ def test_source_inspection_failure_retry_invalidates_only_failed_entry(
         )
         for source_id in files
     }
-    ctx = SimpleNamespace(workspace=tmp_path)
+    ctx = stub_context(workspace=tmp_path)
     fail_broken = {"value": True}
     calls = {"broken": 0, "healthy": 0, "cleanup": 0}
     errors: list[str] = []
@@ -4395,7 +4367,9 @@ def test_source_inspection_failure_retry_invalidates_only_failed_entry(
     assert [button["label"] for button in buttons] == ["Retry source inspection"]
 
     retry = buttons[0]
-    retry["on_click"](*retry["args"])  # type: ignore[operator]
+    assert callable(retry["on_click"])
+    assert isinstance(retry["args"], tuple)
+    retry["on_click"](*retry["args"])
     fail_broken["value"] = False
     config_builder._begin_source_inspection_scope()
     assert config_builder._source_sample_columns(ctx, sources["healthy"]) == ["CustomerID"]
@@ -4416,7 +4390,7 @@ def test_source_inspection_cache_keeps_only_bounded_transformed_result(
             "reader": {"kind": "parquet", "file_pattern": "large.parquet"},
         }
     )
-    ctx = SimpleNamespace(workspace=tmp_path)
+    ctx = stub_context(workspace=tmp_path)
     raw = pl.DataFrame({"RowID": list(range(100)), "Value": list(range(100))})
 
     monkeypatch.setattr(
@@ -4480,7 +4454,7 @@ def test_source_field_options_include_entity_subject_and_are_ordered(monkeypatch
             "states": {"Count": {"type": "count"}},
         }
     )
-    ctx = SimpleNamespace(
+    ctx = stub_context(
         catalog=SimpleNamespace(processors=SimpleNamespace(processors=[processor])),
         workspace=Path("."),
     )
@@ -4511,7 +4485,7 @@ def test_source_rename_mapping_remaps_editor_fields(monkeypatch) -> None:
             "transforms": [],
         }
     )
-    ctx = SimpleNamespace(
+    ctx = stub_context(
         catalog=SimpleNamespace(processors=SimpleNamespace(processors=[])),
         workspace=Path("."),
     )
@@ -4570,7 +4544,7 @@ def test_dimension_profile_classifies_group_by_candidates() -> None:
             },
         }
     )
-    ctx = SimpleNamespace(
+    ctx = stub_context(
         catalog=SimpleNamespace(
             processors=SimpleNamespace(processors=[processor]),
         )
@@ -4617,25 +4591,26 @@ def test_dimension_profile_classifies_group_by_candidates() -> None:
 
 @pytest.mark.unit
 def test_dimension_recommendation_requires_at_least_three_distinct_values() -> None:
-    common = {
-        "field": "Segment",
-        "dtype": "String",
-        "current_usage": [],
-        "protected": False,
-        "non_null": 10,
-        "cardinality_rate": 0.2,
-        "null_rate": 0.0,
-    }
+    recommend = partial(
+        dimension_profile.dimension_recommendation,
+        field="Segment",
+        dtype="String",
+        current_usage=[],
+        protected=False,
+        non_null=10,
+        cardinality_rate=0.2,
+        null_rate=0.0,
+    )
 
-    assert dimension_profile.dimension_recommendation(**common, cardinality=1) == (
+    assert recommend(cardinality=1) == (
         "Avoid",
         "Fewer than 3 distinct values; not useful as a default breakdown.",
     )
-    assert dimension_profile.dimension_recommendation(**common, cardinality=2) == (
+    assert recommend(cardinality=2) == (
         "Review",
         "Fewer than 3 distinct values; not useful as a default breakdown.",
     )
-    assert dimension_profile.dimension_recommendation(**common, cardinality=3) == (
+    assert recommend(cardinality=3) == (
         "Recommended",
         "Low-cardinality field suitable for filters and breakdowns.",
     )
@@ -4708,30 +4683,24 @@ def test_dimension_pack_and_promotion_summaries_keep_exact_profile_values() -> N
 @pytest.mark.unit
 def test_dimension_badges_render_as_chips_with_collapsed_json_details() -> None:
     def app() -> None:
-        import json
-
-        import streamlit as st
-
-        from valuestream.ui.pages import config_builder as page
-
-        summary = page._dimension_pack_summary(
+        summary = config_builder._dimension_pack_summary(
             ["Channel", "Campaign"],
             ["Channel"],
             ["CustomerType"],
         )
-        page._render_dimension_field_badges(
+        config_builder._render_dimension_field_badges(
             "Available in source", summary["Available in source"], color="blue"
         )
-        page._render_dimension_field_badges(
+        config_builder._render_dimension_field_badges(
             "Already selected", summary["Already selected"], color="green"
         )
-        page._render_dimension_field_badges(
+        config_builder._render_dimension_field_badges(
             "Missing from source", summary["Missing from source"], color="orange"
         )
         with st.expander("Technical details · Dimension pack", expanded=False):
             st.code(json.dumps(summary, indent=2), language="json")
 
-    rendered = AppTest.from_function(app).run()
+    rendered = app_test(app).run()
 
     assert not rendered.exception
     badge_values = {item.value for item in rendered.markdown if "-badge[" in item.value}
@@ -4861,7 +4830,7 @@ def test_quantile_metric_uses_configured_state_type_not_state_name_suffix() -> N
             "quantile": 0.5,
         }
     )
-    state_specs = {
+    state_specs: dict[str, model.StateSpec] = {
         "custom_quantile_state": model.KllState.model_validate(
             {"type": "kll", "source_column": "Value", "k": 200}
         )
@@ -4887,7 +4856,7 @@ def test_source_rename_sync_remaps_filters_and_clears_raw_editor(monkeypatch) ->
             "transforms": [],
         }
     )
-    ctx = SimpleNamespace(
+    ctx = stub_context(
         catalog=SimpleNamespace(processors=SimpleNamespace(processors=[])),
         workspace=Path("."),
     )
@@ -4953,7 +4922,7 @@ def test_start_new_tile_editor_uses_blank_seed_and_fresh_token() -> None:
     config_builder._start_new_tile_editor(state)
 
     assert state["builder_tile_seed"] == (None, None, {})
-    assert state["builder_tile_editor_token"] == "new_2"
+    assert state.get("builder_tile_editor_token") == "new_2"
 
 
 @pytest.mark.unit
@@ -5115,12 +5084,9 @@ def test_existing_report_tile_opens_clean_in_visual_editor(tmp_path: Path) -> No
     _write_source_cascade_catalog(tmp_path)
 
     def app(workspace: str) -> None:
-        from valuestream.ui.context import load_context
-        from valuestream.ui.pages.config_builder import _builder_steps
-
         _builder_steps(load_context(workspace))
 
-    rendered = AppTest.from_function(app, kwargs={"workspace": str(tmp_path)}).run()
+    rendered = app_test(app, workspace=str(tmp_path)).run()
     jump = next(item for item in rendered.selectbox if item.label == "Jump to step")
     rendered = jump.set_value("Reports / Tiles").run(timeout=15)
 
@@ -5143,16 +5109,9 @@ def test_dashboard_manager_confirmation_is_scoped_to_the_exact_target(
     builder.require_valid_workspace(tmp_path)
 
     def app(workspace: str) -> None:
-        from pathlib import Path
-
-        from valuestream.config.loader import load
-        from valuestream.ui.pages.config_builder import (
-            _render_dashboard_manager,
-        )
-
         _render_dashboard_manager(Path(workspace), load(workspace))
 
-    rendered = AppTest.from_function(app, kwargs={"workspace": str(tmp_path)}).run()
+    rendered = app_test(app, workspace=str(tmp_path)).run()
 
     page_confirmation = next(
         item
@@ -5190,19 +5149,11 @@ def test_demo_advanced_tiles_open_clean_in_visual_editor(selected: str) -> None:
     workspace = Path(__file__).resolve().parents[2] / "examples" / "demo"
 
     def app(workspace_path: str, selected_tile: str) -> None:
-        import streamlit as st
-
-        from valuestream.ui.context import load_context
-        from valuestream.ui.pages.config_builder import _builder_steps
-
         st.session_state.setdefault("builder_step", "Reports / Tiles")
         st.session_state.setdefault("builder_selected_tile_key", selected_tile)
         _builder_steps(load_context(workspace_path))
 
-    rendered = AppTest.from_function(
-        app,
-        kwargs={"workspace_path": str(workspace), "selected_tile": selected},
-    ).run(timeout=30)
+    rendered = app_test(app, workspace_path=str(workspace), selected_tile=selected).run(timeout=30)
 
     assert not rendered.exception
     assert not any(button.label == "Apply to workspace" for button in rendered.button)
@@ -5216,12 +5167,9 @@ def test_new_report_tile_template_is_clean_until_edited(tmp_path: Path) -> None:
     _write_source_cascade_catalog(tmp_path)
 
     def app(workspace: str) -> None:
-        from valuestream.ui.context import load_context
-        from valuestream.ui.pages.config_builder import _builder_steps
-
         _builder_steps(load_context(workspace))
 
-    rendered = AppTest.from_function(app, kwargs={"workspace": str(tmp_path)}).run()
+    rendered = app_test(app, workspace=str(tmp_path)).run()
     jump = next(item for item in rendered.selectbox if item.label == "Jump to step")
     rendered = jump.set_value("Reports / Tiles").run(timeout=15)
     rendered = (
@@ -5235,11 +5183,6 @@ def test_new_report_tile_template_is_clean_until_edited(tmp_path: Path) -> None:
 
 
 def _render_reports_step(workspace: str) -> None:
-    import streamlit as st
-
-    from valuestream.ui.context import load_context
-    from valuestream.ui.pages.config_builder import _builder_steps
-
     st.session_state.setdefault("builder_step", "Reports / Tiles")
     _builder_steps(load_context(workspace))
 
@@ -5278,7 +5221,7 @@ dashboards:
 def test_engagement_editor_reviews_and_applies_exact_tile(tmp_path: Path, operation: str) -> None:
     path = _engagement_dashboards(tmp_path)
     before = path.read_bytes()
-    app = AppTest.from_function(_render_reports_step, kwargs={"workspace": str(tmp_path)}).run()
+    app = app_test(_render_reports_step, workspace=str(tmp_path)).run()
     assert any("Duplicate title" in warning.value for warning in app.warning)
     if operation == "Edit":
         assert next(item for item in app.selectbox if item.label == "Dashboard").disabled
@@ -5318,6 +5261,7 @@ def test_engagement_editor_reviews_and_applies_exact_tile(tmp_path: Path, operat
         assert len(second.pages[0].tiles) == 1
     else:
         added = second.pages[0].tiles[1]
+        assert isinstance(added, model.GaugeTile)
         assert added.facet_row == "Channel"
         assert added.id in diff
         if operation == "Move":
@@ -5357,7 +5301,7 @@ def test_legacy_move_requires_review_and_checks_destination(tmp_path: Path, occu
             }
         },
     )
-    app = AppTest.from_function(_render_reports_step, kwargs={"workspace": str(tmp_path)}).run()
+    app = app_test(_render_reports_step, workspace=str(tmp_path)).run()
     app = next(item for item in app.button if item.label == "Restore checkpoint").click().run()
     assert any("millennium_engagement/overview/gauge" in item.value for item in app.caption)
     assert any("dashboard_engagement/overview/gauge" in item.value for item in app.caption)
@@ -5375,6 +5319,7 @@ def test_legacy_move_requires_review_and_checks_destination(tmp_path: Path, occu
             .run()
         )
         editor = next(item for item in app.text_area if item.label == "Recovered report YAML")
+        assert editor.value is not None
         revised = yaml.safe_load(editor.value)
         revised["tile"]["title"] = "Restored CTR"
         app = editor.set_value(yaml.safe_dump(revised)).run()
@@ -5394,7 +5339,7 @@ def test_editor_allows_legacy_collisions_to_be_repaired_incrementally(tmp_path: 
     path = _engagement_dashboards(tmp_path, legacy_collision=True)
     data = yaml.safe_load(path.read_text())
     first, second = data["dashboards"]
-    other_page = {"id": "cash_loan", "title": "Overview", "tiles": []}
+    other_page: dict[str, Any] = {"id": "cash_loan", "title": "Overview", "tiles": []}
     first["pages"].append(other_page)
     builder.write_dashboards_definition(tmp_path, data)
     result = validate_catalog(load(tmp_path))
@@ -5455,9 +5400,7 @@ def test_report_library_offers_every_purpose_and_creates_from_empty_kinds(
 ) -> None:
     _write_source_cascade_catalog(tmp_path)
 
-    rendered = AppTest.from_function(_render_reports_step, kwargs={"workspace": str(tmp_path)}).run(
-        timeout=15
-    )
+    rendered = app_test(_render_reports_step, workspace=str(tmp_path)).run(timeout=15)
     assert not rendered.exception
 
     # Every purpose tab is offered even though the fixture only has KPI cards.
@@ -5510,9 +5453,7 @@ def test_report_library_new_keeps_draft_selection_and_search_hides_empty_kinds(
 ) -> None:
     _write_source_cascade_catalog(tmp_path)
 
-    rendered = AppTest.from_function(_render_reports_step, kwargs={"workspace": str(tmp_path)}).run(
-        timeout=15
-    )
+    rendered = app_test(_render_reports_step, workspace=str(tmp_path)).run(timeout=15)
     rendered = (
         next(button for button in rendered.button if button.label == "New").click().run(timeout=15)
     )
@@ -5535,12 +5476,9 @@ def test_new_report_tile_apply_reopens_the_written_tile_clean(tmp_path: Path) ->
     _write_source_cascade_catalog(tmp_path)
 
     def app(workspace: str) -> None:
-        from valuestream.ui.context import load_context
-        from valuestream.ui.pages.config_builder import _builder_steps
-
         _builder_steps(load_context(workspace))
 
-    rendered = AppTest.from_function(app, kwargs={"workspace": str(tmp_path)}).run()
+    rendered = app_test(app, workspace=str(tmp_path)).run()
     jump = next(item for item in rendered.selectbox if item.label == "Jump to step")
     rendered = jump.set_value("Reports / Tiles").run(timeout=15)
     rendered = (
@@ -5584,10 +5522,7 @@ def test_new_report_page_name_survives_dashboard_name_change_and_persists(
 ) -> None:
     _write_source_cascade_catalog(tmp_path)
 
-    rendered = AppTest.from_function(
-        _render_reports_step,
-        kwargs={"workspace": str(tmp_path)},
-    ).run(timeout=15)
+    rendered = app_test(_render_reports_step, workspace=str(tmp_path)).run(timeout=15)
     rendered = (
         next(button for button in rendered.button if button.label == "New").click().run(timeout=15)
     )
@@ -5614,10 +5549,10 @@ def test_new_report_page_name_survives_dashboard_name_change_and_persists(
     )
 
     assert not rendered.exception
-    dashboard = next(
+    saved_dashboard = next(
         item for item in load(tmp_path).dashboards.dashboards if item.title == "FAT Business Value"
     )
-    page = next(item for item in dashboard.pages if item.title == "Business Value")
+    page = next(item for item in saved_dashboard.pages if item.title == "Business Value")
     assert [tile.title for tile in page.tiles] == ["Business Value KPI"]
 
 
@@ -5626,12 +5561,9 @@ def test_tile_delete_button_names_and_stages_the_exact_library_target(tmp_path: 
     _write_source_cascade_catalog(tmp_path)
 
     def app(workspace: str) -> None:
-        from valuestream.ui.context import load_context
-        from valuestream.ui.pages.config_builder import _builder_steps
-
         _builder_steps(load_context(workspace))
 
-    rendered = AppTest.from_function(app, kwargs={"workspace": str(tmp_path)}).run()
+    rendered = app_test(app, workspace=str(tmp_path)).run()
     jump = next(item for item in rendered.selectbox if item.label == "Jump to step")
     rendered = jump.set_value("Reports / Tiles").run(timeout=15)
     delete_button = next(button for button in rendered.button if button.label.startswith("Delete "))
@@ -5655,15 +5587,10 @@ def test_visual_report_library_replaces_inventory_dataframe(tmp_path: Path) -> N
     _write_source_cascade_catalog(tmp_path)
 
     def app(workspace: str) -> None:
-        from valuestream.config.loader import load
-        from valuestream.ui.pages.config_builder import (
-            _render_report_library_browser,
-        )
-
         catalog = load(workspace)
         _render_report_library_browser(catalog, sorted(catalog.metrics.metrics))
 
-    rendered = AppTest.from_function(app, kwargs={"workspace": str(tmp_path)}).run()
+    rendered = app_test(app, workspace=str(tmp_path)).run()
 
     assert not rendered.exception
     assert not rendered.dataframe
@@ -5740,13 +5667,7 @@ def test_large_report_type_group_uses_compact_selector() -> None:
     ]
 
     def app(options: list[tuple[str, str, str, dict]]) -> None:
-        from valuestream.config import model as config_model
-        from valuestream.ui.pages.config_builder import (
-            _render_report_library_chart_group,
-            _tile_option_key,
-        )
-
-        catalog = config_model.Catalog.model_validate(
+        catalog = model.Catalog.model_validate(
             {
                 "pipelines": {
                     "catalog_version": 2,
@@ -5769,7 +5690,7 @@ def test_large_report_type_group_uses_compact_selector() -> None:
             theme_base="light",
         )
 
-    rendered = AppTest.from_function(app, kwargs={"options": tile_options}).run()
+    rendered = app_test(app, options=tile_options).run()
 
     assert not rendered.exception
     assert not rendered.pills
@@ -5906,8 +5827,8 @@ def test_metric_edit_controls_sync_metric_and_filters_bidirectionally() -> None:
     )
     config_builder._sync_metric_edit_controls(state, metric_defs, processor_ids)
 
-    assert state["builder_metric_select"] == "Reach"
-    assert state["builder_metric_selected_id"] == "Reach"
+    assert state.get("builder_metric_select") == "Reach"
+    assert state.get("builder_metric_selected_id") == "Reach"
 
 
 @pytest.mark.unit
@@ -6166,7 +6087,7 @@ def test_new_processor_template_uses_selected_source_identity_evidence(
             }
         ),
     ]
-    ctx = SimpleNamespace(
+    ctx = stub_context(
         workspace=Path("."),
         catalog=SimpleNamespace(
             pipelines=SimpleNamespace(sources=sources, defaults=model.WorkspaceDefaults()),
@@ -6199,7 +6120,7 @@ def test_new_processor_template_uses_observed_identity_or_stays_empty(
             "schema": {"natural_key": []},
         }
     )
-    ctx = SimpleNamespace(
+    ctx = stub_context(
         workspace=Path("."),
         catalog=SimpleNamespace(
             pipelines=SimpleNamespace(sources=[source], defaults=model.WorkspaceDefaults()),
@@ -6236,7 +6157,7 @@ def test_new_processor_template_seeds_workspace_common_dimensions(
             "schema": {"natural_key": []},
         }
     )
-    ctx = SimpleNamespace(
+    ctx = stub_context(
         workspace=Path("."),
         catalog=SimpleNamespace(
             pipelines=SimpleNamespace(
@@ -6278,7 +6199,7 @@ def test_new_processor_template_defaults_to_one_base_grain(
             "reader": {"kind": "parquet", "file_pattern": "snapshots/*.parquet"},
         }
     )
-    ctx = SimpleNamespace(
+    ctx = stub_context(
         workspace=Path("."),
         catalog=SimpleNamespace(
             pipelines=SimpleNamespace(
@@ -6313,11 +6234,6 @@ def test_processor_kind_guide_covers_every_kind() -> None:
 
 
 def _render_processors_create_step(workspace: str) -> None:
-    import streamlit as st
-
-    from valuestream.ui.context import load_context
-    from valuestream.ui.pages.config_builder import _builder_steps
-
     st.session_state.setdefault("builder_step", "Processors")
     st.session_state.setdefault("builder_processor_mode", "Create New Processor")
     _builder_steps(load_context(workspace))
@@ -6327,9 +6243,7 @@ def _render_processors_create_step(workspace: str) -> None:
 def test_kind_switch_reseeds_description_and_kind_specific_controls(tmp_path: Path) -> None:
     _write_builder_catalog(tmp_path)
 
-    rendered = AppTest.from_function(
-        _render_processors_create_step, kwargs={"workspace": str(tmp_path)}
-    ).run()
+    rendered = app_test(_render_processors_create_step, workspace=str(tmp_path)).run()
     assert not rendered.exception
 
     description = next(item for item in rendered.text_input if item.label == "Description")
@@ -6358,9 +6272,7 @@ def test_kind_switch_reseeds_description_and_kind_specific_controls(tmp_path: Pa
 def test_numeric_property_selection_populates_processor_state_grid(tmp_path: Path) -> None:
     _write_builder_catalog(tmp_path)
 
-    rendered = AppTest.from_function(
-        _render_processors_create_step, kwargs={"workspace": str(tmp_path)}
-    ).run()
+    rendered = app_test(_render_processors_create_step, workspace=str(tmp_path)).run()
     kind = next(item for item in rendered.selectbox if item.label == "Kind")
     rendered = kind.set_value("numeric_distribution").run()
     properties = next(item for item in rendered.multiselect if item.label == "Numeric Properties")
@@ -6387,9 +6299,7 @@ def test_kind_switch_preserves_user_description_and_shows_lifecycle_keys(
 ) -> None:
     _write_builder_catalog(tmp_path)
 
-    rendered = AppTest.from_function(
-        _render_processors_create_step, kwargs={"workspace": str(tmp_path)}
-    ).run()
+    rendered = app_test(_render_processors_create_step, workspace=str(tmp_path)).run()
     description = next(item for item in rendered.text_input if item.label == "Description")
     rendered = description.set_value("My custom processor").run()
 
@@ -6434,11 +6344,6 @@ def test_write_workspace_dimensions_round_trip(tmp_path: Path) -> None:
 
 
 def _render_dimensions_step(workspace: str) -> None:
-    import streamlit as st
-
-    from valuestream.ui.context import load_context
-    from valuestream.ui.pages.config_builder import _builder_steps
-
     st.session_state.setdefault("builder_step", "Dimensions")
     _builder_steps(load_context(workspace))
 
@@ -6447,9 +6352,7 @@ def _render_dimensions_step(workspace: str) -> None:
 def test_dimensions_step_applies_workspace_dimensions_without_data_run(tmp_path: Path) -> None:
     _write_builder_catalog(tmp_path)
 
-    rendered = AppTest.from_function(
-        _render_dimensions_step, kwargs={"workspace": str(tmp_path)}
-    ).run()
+    rendered = app_test(_render_dimensions_step, workspace=str(tmp_path)).run()
     assert not rendered.exception
     common = next(item for item in rendered.multiselect if item.label == "Common Dimensions")
     # Without explicit defaults the list is restored from the processors'
@@ -6486,7 +6389,7 @@ def test_add_recommended_keeps_manual_dimensions_until_apply(tmp_path: Path) -> 
     pl.DataFrame({"Region": ["West", "East", "North"] * 100}).write_parquet(
         tmp_path / "data" / "sample.parquet"
     )
-    app = AppTest.from_function(_render_dimensions_step, kwargs={"workspace": str(tmp_path)}).run()
+    app = app_test(_render_dimensions_step, workspace=str(tmp_path)).run()
     common = next(item for item in app.multiselect if item.label == "Common Dimensions")
     app = common.set_value(["Channel", "Manual"]).run()
     app = (
@@ -6507,9 +6410,7 @@ def test_add_recommended_keeps_manual_dimensions_until_apply(tmp_path: Path) -> 
 def test_dimensions_step_extends_existing_processors_on_apply(tmp_path: Path) -> None:
     _write_builder_catalog(tmp_path)
 
-    rendered = AppTest.from_function(
-        _render_dimensions_step, kwargs={"workspace": str(tmp_path)}
-    ).run()
+    rendered = app_test(_render_dimensions_step, workspace=str(tmp_path)).run()
     common = next(item for item in rendered.multiselect if item.label == "Common Dimensions")
     rendered = common.set_value(["Channel", "InteractionID"]).run()
 
@@ -6820,16 +6721,11 @@ processors:
     )
 
     def app(workspace: str) -> None:
-        import streamlit as st
-
-        from valuestream.ui.context import load_context
-        from valuestream.ui.pages.config_builder import _builder_steps
-
         st.session_state.setdefault("builder_step", "Processors")
         st.session_state.setdefault("builder_processor_mode", "Edit Existing Processor")
         _builder_steps(load_context(workspace))
 
-    rendered = AppTest.from_function(app, kwargs={"workspace": str(tmp_path)}).run(timeout=15)
+    rendered = app_test(app, workspace=str(tmp_path)).run(timeout=15)
     description = next(item for item in rendered.text_input if item.label == "Description")
     rendered = description.set_value("Updated description").run(timeout=15)
     rendered = (
@@ -7603,12 +7499,9 @@ def test_settings_editor_keeps_an_explicit_empty_calendar_draft_clean(tmp_path: 
     pipelines_path.write_text(yaml.safe_dump(pipelines, sort_keys=False), encoding="utf-8")
 
     def app(workspace: str) -> None:
-        from valuestream.ui.context import load_context
-        from valuestream.ui.pages.config_builder import _builder_steps
-
         _builder_steps(load_context(workspace))
 
-    rendered = AppTest.from_function(app, kwargs={"workspace": str(tmp_path)}).run()
+    rendered = app_test(app, workspace=str(tmp_path)).run()
     jump = next(item for item in rendered.selectbox if item.label == "Jump to step")
     rendered = jump.set_value("Settings").run()
 
@@ -7991,11 +7884,6 @@ def test_calculated_expression_validation_covers_yaml_and_guarded_polars() -> No
 @pytest.mark.unit
 def test_calculated_expression_editor_requires_explicit_apply_and_cancel() -> None:
     def app() -> None:
-        import streamlit as st
-
-        from valuestream.ui import builder
-        from valuestream.ui.pages import config_builder as page
-
         calc_key = "builder_source_calcs_test"
         editor_key = "builder_source_calcs_editor_test"
         if calc_key not in st.session_state:
@@ -8015,9 +7903,11 @@ def test_calculated_expression_editor_requires_explicit_apply_and_cancel() -> No
             ["Name", "Enabled", "Mode", "Expression", "Left", "Right Kind", "Right"],
             builder.blank_calculated_row,
         )
-        page._render_calculated_rows_editor(calc_key, editor_key, frame, ["Revenue", "Cost"])
+        config_builder._render_calculated_rows_editor(
+            calc_key, editor_key, frame, ["Revenue", "Cost"]
+        )
 
-    rendered = AppTest.from_function(app).run()
+    rendered = app_test(app).run()
 
     assert not rendered.exception
     assert rendered.text_area[0].label == "AST YAML expression direct editor"
@@ -8081,11 +7971,6 @@ def test_pending_expression_blocks_source_apply_until_explicit_expression_apply(
     _write_builder_catalog(tmp_path)
 
     def app(workspace: str) -> None:
-        import streamlit as st
-
-        from valuestream.ui.context import load_context
-        from valuestream.ui.pages.config_builder import _builder_steps
-
         if "qa_expression_seeded" not in st.session_state:
             st.session_state["qa_expression_seeded"] = True
             st.session_state["builder_source_calcs_ih"] = [
@@ -8102,7 +7987,7 @@ def test_pending_expression_blocks_source_apply_until_explicit_expression_apply(
             st.session_state["builder_source_calcs_editor_ih_expression_draft_0"] = "col: Cost"
         _builder_steps(load_context(workspace))
 
-    rendered = AppTest.from_function(app, kwargs={"workspace": str(tmp_path)}).run()
+    rendered = app_test(app, workspace=str(tmp_path)).run()
     jump = next(item for item in rendered.selectbox if item.label == "Jump to step")
     rendered = jump.set_value("Sources").run()
 
@@ -8133,11 +8018,6 @@ def test_visual_case_builder_generates_yaml_into_focused_editor(tmp_path: Path) 
     visual_base = "builder_source_calcs_editor_ih_expression_draft_0_visual"
 
     def app(workspace: str, base: str) -> None:
-        import streamlit as st
-
-        from valuestream.ui.context import load_context
-        from valuestream.ui.pages.config_builder import _builder_steps
-
         if "qa_visual_seeded" not in st.session_state:
             st.session_state["qa_visual_seeded"] = True
             st.session_state["builder_source_calcs_ih"] = [
@@ -8158,9 +8038,7 @@ def test_visual_case_builder_generates_yaml_into_focused_editor(tmp_path: Path) 
             st.session_state[f"{base}_else_value"] = "Standard"
         _builder_steps(load_context(workspace))
 
-    rendered = AppTest.from_function(
-        app, kwargs={"workspace": str(tmp_path), "base": visual_base}
-    ).run()
+    rendered = app_test(app, workspace=str(tmp_path), base=visual_base).run()
     jump = next(item for item in rendered.selectbox if item.label == "Jump to step")
     rendered = jump.set_value("Sources").run()
 
@@ -8844,55 +8722,24 @@ def _numeric_distribution_catalog() -> model.Catalog:
 
 
 @pytest.mark.unit
-def test_builder_continue_escalates_to_full_app_rerun() -> None:
-    """Continue is rendered from inside step fragments.
+def test_continue_from_dirty_editor_moves_once_without_applying(tmp_path: Path) -> None:
+    _write_builder_catalog(tmp_path)
 
-    An ``on_click`` callback would advance session state but only rerun the
-    fragment, so the page would never move. Assigning the instantiated Jump
-    widget key inline raises StreamlitAPIException. The inline handler must
-    set only the plain step key and escalate with ``st.rerun(scope="app")``.
-    """
+    def app(workspace: str) -> None:
+        _builder_steps(load_context(workspace))
 
-    import inspect
-    import textwrap
-
-    source = textwrap.dedent(inspect.getsource(config_builder._render_continue_primary))
-    tree = ast.parse(source)
-
-    button_calls = [
-        node
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr == "button"
-    ]
-    assert button_calls
-    for call in button_calls:
-        assert all(keyword.arg != "on_click" for keyword in call.keywords)
-
-    rerun_calls = [
-        node
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr == "rerun"
-    ]
-    assert any(
-        any(
-            keyword.arg == "scope" and getattr(keyword.value, "value", None) == "app"
-            for keyword in call.keywords
-        )
-        for call in rerun_calls
-    )
-
-    assigned_keys = [
-        target.slice.value
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Assign)
-        for target in node.targets
-        if isinstance(target, ast.Subscript) and isinstance(target.slice, ast.Constant)
-    ]
-    assert "builder_step_jump" not in assigned_keys
+    rendered = app_test(app, workspace=str(tmp_path)).run()
+    rendered = next(b for b in rendered.button if b.label == "Continue").click().run()
+    description = next(field for field in rendered.text_area if field.label == "Description")
+    rendered = description.set_value("Unapplied text").run()
+    buttons = [b.label for b in rendered.button]
+    assert buttons.index("Back") < buttons.index("Continue") < buttons.index("Apply to workspace")
+    rendered = next(b for b in rendered.button if b.label == "Continue").click().run()
+    assert not rendered.exception
+    assert rendered.session_state["builder_step"] == "Dimensions"
+    assert rendered.session_state["builder_step_jump"] == "Dimensions"
+    assert "source:ih" in rendered.session_state[builder.BUILDER_DRAFTS_KEY]
+    assert load(tmp_path).pipelines.sources[0].description != "Unapplied text"
 
 
 # ---------------------------------------------------------------------------
@@ -9134,10 +8981,26 @@ def test_calculation_mode_recognition_rejects_inexact_shapes(label: str, express
     assert builder.calculation_mode_from_expression(expression) is None, label
 
 
+def _round_trip_catalog(workspace: str, tmp_path: Path) -> model.Catalog:
+    """Exercise a newly authored catalog even without a local examples/new."""
+    if workspace != "new" or (_EXAMPLES_DIR / workspace / "catalog").is_dir():
+        return load(_EXAMPLES_DIR / workspace)
+    _write_builder_catalog(tmp_path)
+    source = builder.source_to_dict(load(tmp_path).pipelines.sources[0])
+    source["transforms"] = [
+        {"kind": "filter", "expression": {"op": "not_null", "column": "Channel"}},
+        {"kind": "derive_column", "output": "ChannelCopy", "expression": {"col": "Channel"}},
+    ]
+    builder.write_source_definition(tmp_path, source)
+    return load(tmp_path)
+
+
 @pytest.mark.unit
 @pytest.mark.parametrize("workspace", ["demo", "fat", "new"])
-def test_example_catalog_calculated_rows_round_trip_identically(workspace: str) -> None:
-    catalog = load(_EXAMPLES_DIR / workspace)
+def test_example_catalog_calculated_rows_round_trip_identically(
+    workspace: str, tmp_path: Path
+) -> None:
+    catalog = _round_trip_catalog(workspace, tmp_path)
 
     for source in catalog.pipelines.sources:
         expected = [
@@ -9180,7 +9043,7 @@ def test_visual_builder_seeds_widgets_from_draft_expression() -> None:
     app = AppTest.from_string(
         '''
 import streamlit as st
-from valuestream.ui.pages import config_builder
+from valuestream.ui.views import config_builder
 
 st.session_state.setdefault(
     "draft",
@@ -9222,7 +9085,7 @@ def test_visual_builder_flags_expression_beyond_the_builder() -> None:
     app = AppTest.from_string(
         '''
 import streamlit as st
-from valuestream.ui.pages import config_builder
+from valuestream.ui.views import config_builder
 
 st.session_state.setdefault(
     "draft",
@@ -9378,14 +9241,16 @@ def test_label_condition_rows_renumbers_in_order() -> None:
 
 @pytest.mark.unit
 @pytest.mark.parametrize("workspace", ["demo", "fat", "new"])
-def test_example_catalog_filters_stay_editable_and_round_trip(workspace: str) -> None:
+def test_example_catalog_filters_stay_editable_and_round_trip(
+    workspace: str, tmp_path: Path
+) -> None:
     """Every example filter must decompile to rules and recompile identically.
 
     The example workspaces are live app data, so the mode is not pinned:
     flat conjunctions come back Basic while formula-authored filters come
     back Advanced — both must round-trip byte-for-byte.
     """
-    catalog = load(_EXAMPLES_DIR / workspace)
+    catalog = _round_trip_catalog(workspace, tmp_path)
 
     subjects = [*catalog.pipelines.sources, *catalog.processors.processors]
     for subject in subjects:
@@ -9408,7 +9273,7 @@ def test_filter_editor_seeds_advanced_state_and_compiles_formula() -> None:
         """
 import streamlit as st
 from valuestream.ui import builder
-from valuestream.ui.pages import config_builder
+from valuestream.ui.views import config_builder
 
 state = builder.condition_state_from_expression(
     {
@@ -9473,7 +9338,7 @@ def test_filter_editor_reports_formula_errors_inline() -> None:
         """
 import streamlit as st
 from valuestream.ui import builder
-from valuestream.ui.pages import config_builder
+from valuestream.ui.views import config_builder
 
 rows_key = "test_filter_rows"
 st.session_state[rows_key] = [
@@ -9732,12 +9597,9 @@ def test_sketch_helper_appends_states_to_processor_sketches_grid(tmp_path: Path)
     _write_entity_set_catalog(tmp_path)
 
     def app(workspace: str) -> None:
-        from valuestream.ui.context import load_context
-        from valuestream.ui.pages.config_builder import _builder_steps
-
         _builder_steps(load_context(workspace))
 
-    rendered = AppTest.from_function(app, kwargs={"workspace": str(tmp_path)}).run()
+    rendered = app_test(app, workspace=str(tmp_path)).run()
     jump = next(item for item in rendered.selectbox if item.label == "Jump to step")
     rendered = jump.set_value("Processors").run()
 
@@ -9791,7 +9653,6 @@ class _PolicyWarningCapture(logging.Handler):
         self.messages.append(record.getMessage())
 
     def __enter__(self) -> _PolicyWarningCapture:
-        from streamlit.elements.lib import policies
 
         # Streamlit emits this warning once per process; reset the flag so the
         # capture observes it regardless of which tests ran earlier.
@@ -9829,18 +9690,13 @@ def test_processor_mode_seeded_by_post_apply_renders_without_policy_warning(
     _write_builder_catalog(tmp_path)
 
     def app(workspace: str) -> None:
-        import streamlit as st
-
-        from valuestream.ui.context import load_context
-        from valuestream.ui.pages.config_builder import _builder_steps
-
         st.session_state.setdefault("builder_step", "Processors")
         # What _consume_builder_post_apply_cleanup does after a processor apply.
         st.session_state.setdefault("builder_processor_mode", "Edit Existing Processor")
         _builder_steps(load_context(workspace))
 
     with _PolicyWarningCapture() as capture:
-        rendered = AppTest.from_function(app, kwargs={"workspace": str(tmp_path)}).run()
+        rendered = app_test(app, workspace=str(tmp_path)).run()
 
     assert not rendered.exception
     mode_labels = {
@@ -9860,17 +9716,12 @@ def test_report_mode_seeded_by_post_apply_renders_without_policy_warning(
     _write_source_cascade_catalog(tmp_path)
 
     def app(workspace: str) -> None:
-        import streamlit as st
-
-        from valuestream.ui.context import load_context
-        from valuestream.ui.pages.config_builder import _builder_steps
-
         st.session_state.setdefault("builder_step", "Reports / Tiles")
         st.session_state.setdefault("builder_tile_editing_mode", "Visual")
         _builder_steps(load_context(workspace))
 
     with _PolicyWarningCapture() as capture:
-        rendered = AppTest.from_function(app, kwargs={"workspace": str(tmp_path)}).run()
+        rendered = app_test(app, workspace=str(tmp_path)).run()
 
     assert not rendered.exception
     editing_mode = next(item for item in rendered.segmented_control if item.label == "Editing Mode")
@@ -9885,10 +9736,7 @@ def test_report_chart_preselection_after_metric_renders_without_policy_warning(
     _write_source_cascade_catalog(tmp_path)
 
     with _PolicyWarningCapture() as capture:
-        rendered = AppTest.from_function(
-            _render_reports_step,
-            kwargs={"workspace": str(tmp_path)},
-        ).run(timeout=15)
+        rendered = app_test(_render_reports_step, workspace=str(tmp_path)).run(timeout=15)
         purpose = next(item for item in rendered.segmented_control if item.label == "Purpose")
         rendered = purpose.set_value("trend").run(timeout=15)
         rendered = (
@@ -10150,7 +9998,12 @@ def test_page_alert_region_is_reserved_with_empty_not_container(
     """Streamlit rejects fragment writes to a container never written to itself."""
 
     created: list[str] = []
-    monkeypatch.setattr(config_builder.st, "empty", lambda: created.append("empty") or _AlertSlot())
+
+    def empty() -> _AlertSlot:
+        created.append("empty")
+        return _AlertSlot()
+
+    monkeypatch.setattr(config_builder.st, "empty", empty)
     monkeypatch.setattr(
         config_builder.st,
         "container",
@@ -10249,7 +10102,7 @@ def test_diverging_preset_fills_editable_bar_settings() -> None:
     app = AppTest.from_string("""
 import streamlit as st
 from valuestream.config.loader import load
-from valuestream.ui.pages.config_builder import _tile_field_controls
+from valuestream.ui.views.config_builder import _tile_field_controls
 catalog = load("examples/demo")
 fields = _tile_field_controls(
     "bar", {"x": "Channel", "metric_output": "Lift"},

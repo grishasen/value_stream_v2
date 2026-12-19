@@ -1,14 +1,52 @@
 # Configuration Builder tutorial
 
-Configuration Builder is the guided Streamlit workflow for reviewing and
-changing catalog YAML without editing every catalog file by hand. In this
-tutorial, you will inspect the workspace, apply a metric or report change, and
-finish with the correct data or report handoff.
-
-For the full application workflow, see the
+Use **Create first report** to turn a file into a KPI card in four steps.
+You can then use the full editor to change individual definitions in your
+YAML catalog. For day-to-day viewing, see the
 [running reports guide](../guides/users/running-reports.md).
 
-## Before you start
+## Create a first report in four steps
+
+Start with a new folder called `first-report`. Save this example as
+`first-report/data/events.csv`.
+
+```csv
+Date,Channel,Outcome
+2026-01-01,A,Clicked
+2026-01-01,B,Clicked
+2026-01-01,B,Impression
+2026-01-01,B,Impression
+2026-01-01,B,Impression
+2026-01-01,B,Other
+```
+
+Open the workspace and choose **Create first report** on **Home** or
+**Configuration Builder → Workspace Health**.
+
+```sh
+uv run valuestream serve first-report --port 8501 --headless
+```
+
+1. **Connect data**. Set **File format** to `csv`, enter `events.csv` in
+   **File or pattern** and choose **Load sample**. Check that the time
+   column is `Date`. If asked for a format, select **Date · 2026-01-01**.
+2. **Choose a question**. Keep **Engagement rate** and `Outcome`.
+   Confirm that `Clicked` is positive and `Impression` negative. Under
+   **Break down by** choose `Channel`. Select **Review report**.
+3. **Review the report**. Name the report **Responses** and keep the card
+   title **Engagement rate**. The dash reserves space for the result.
+   Choose **Back** to revise the inputs or **Save report** to write the
+   reviewed source, processor, metric and report together.
+4. **Run and open**. Choose **Run data**, wait for completion and select
+   **Open report**. On **Overview**, expect **40%**. Two clicks and three
+   impressions count toward the rate. The unclassified event `Other` is
+   excluded. The two channel rates have different denominators, so averaging
+   them would give the wrong total.
+
+## Explore the full editor with the demo catalog
+
+Stop the previous server before reusing its port. The remaining exercises
+use the populated demo workspace.
 
 Validate the workspace:
 
@@ -32,8 +70,9 @@ Start on **Workspace Health**. Review the source, processor, metric, dashboard,
 page, and tile counts, then expand validation details if the workspace needs
 attention. Resolve validation errors before authoring dependent objects.
 
-This step does not edit configuration, so its top-right primary action is
-**Continue**.
+In the demo workspace, try **Find in catalog** with
+`VS_Engagement_Rate` to open the existing metric directly. Use **Jump to step**
+to return to **Workspace Health**.
 
 ## 2. Review the aggregate model
 
@@ -54,9 +93,9 @@ can move to another step and return without losing it. Choose **Discard draft**
 to restore the persisted definition, or choose **Apply to workspace** to write
 and validate it.
 
-Applying configuration does not run the source. After a source, processor, or
-dimension Apply, choose the separate **Run data** handoff when you are ready to
-refresh aggregates.
+Applying configuration leaves ingestion idle. If the catalog has no processors,
+choose **Create processor** first. When a computation needs refreshing, choose
+the separate **Run data** handoff.
 
 To add another source, choose **Create New Source** on **Sources**. In an empty
 workspace, this editor opens automatically. Enter a unique Source ID, choose the
@@ -231,9 +270,10 @@ Open **Export current workspace**. First use the outcome recommendation:
 - **Open report** when the current aggregates are ready for reporting.
 
 Download sources, processors, metrics, or dashboards YAML directly. The
-buttons appear before the collapsed YAML previews. Downloads include only
-applied workspace configuration; discard or apply any remaining session draft
-before exporting.
+buttons appear before validation and the collapsed YAML previews. Downloads
+include only applied configuration. Choose a **Review** button beside the
+downloads to return to a draft you want to include. **Continue** never saves
+a draft, and the final step only offers **Back** and **Jump to step** for navigation.
 
 ## Technical details and Raw YAML
 

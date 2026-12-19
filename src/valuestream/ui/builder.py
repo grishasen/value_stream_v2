@@ -194,7 +194,7 @@ def builder_draft_status(
 
 
 def builder_template_draft_status(
-    session_state: MutableMapping[str, Any],
+    session_state: MutableMapping[Any, Any],
     key: str,
     baseline_key: str,
     draft: Any,
@@ -225,8 +225,27 @@ def builder_template_draft_status(
     )
 
 
+def _restorable_widget(key: str, value: Any) -> bool:
+    """Keep inputs and row models, never replay buttons or data editor deltas."""
+    if isinstance(value, Mapping) and {"added_rows", "edited_rows", "deleted_rows"} <= value.keys():
+        return False
+    return not (
+        "_mode_button_" in key
+        or "_expression_cancel_" in key
+        or "_expression_apply_" in key
+        or key.endswith(("_add", "_generate"))
+        or key.startswith(
+            (
+                "builder_dimension_add_",
+                "builder_dimension_promote_add_",
+                "builder_dimension_apply_pack",
+            )
+        )
+    )
+
+
 def update_builder_draft_registry(
-    session_state: MutableMapping[str, Any],
+    session_state: MutableMapping[Any, Any],
     status: BuilderDraftStatus,
     *,
     widget_prefixes: Iterable[str] = (),
@@ -244,7 +263,8 @@ def update_builder_draft_registry(
             widget_state = {
                 str(widget_key): copy.deepcopy(value)
                 for widget_key, value in session_state.items()
-                if prefixes and any(str(widget_key).startswith(prefix) for prefix in prefixes)
+                if str(widget_key).startswith(prefixes)
+                and _restorable_widget(str(widget_key), value)
             }
         registry[status.key] = {
             "revision": status.revision,
@@ -260,7 +280,7 @@ def update_builder_draft_registry(
 
 
 def registered_builder_draft(
-    session_state: MutableMapping[str, Any],
+    session_state: Mapping[Any, Any],
     key: str,
 ) -> dict[str, Any] | None:
     """Return one registered Builder draft without exposing the live registry."""
@@ -272,7 +292,7 @@ def registered_builder_draft(
 
 
 def restore_builder_draft(
-    session_state: MutableMapping[str, Any],
+    session_state: MutableMapping[Any, Any],
     key: str,
 ) -> bool:
     """Restore a registered draft's shadow values before widgets are rendered."""
@@ -283,12 +303,14 @@ def restore_builder_draft(
     if not isinstance(widget_state, dict) or not widget_state:
         return False
     for widget_key, value in widget_state.items():
-        session_state[str(widget_key)] = copy.deepcopy(value)
+        # Filter legacy checkpoints captured before button state was excluded.
+        if _restorable_widget(str(widget_key), value):
+            session_state[str(widget_key)] = copy.deepcopy(value)
     return True
 
 
 def discard_builder_draft(
-    session_state: MutableMapping[str, Any],
+    session_state: MutableMapping[Any, Any],
     key: str,
     *,
     widget_prefixes: Iterable[str] = (),
@@ -1534,7 +1556,7 @@ def automatic_distribution_metric_definitions(
         for metric in metrics.values()
         if isinstance(metric, model.DistributionMetric) and metric.processor == processor.id
     }
-    digest_property_counts: dict[str, int] = {}
+    digest_property_counts: dict[str | None, int] = {}
     for state in model.effective_processor_states(processor).values():
         outcome = str(getattr(state, "outcome", None) or "").casefold()
         if state.type in DIGEST_STATE_TYPES and outcome not in {"positive", "negative"}:
@@ -2505,7 +2527,7 @@ def _default_descriptive_property(
             else None
         )
         prop = state.model_dump().get("source_column") if state is not None else None
-        if prop and prop in properties:
+        if isinstance(prop, str) and prop and prop in properties:
             return prop
     return properties[0] if properties else "value"
 
@@ -3166,9 +3188,21 @@ def metric_delete_plan(catalog: model.Catalog, metric_id: str) -> MetricDeletePl
     )
 
 
+def _check_reviewed_catalog(current: model.Catalog, reviewed: model.Catalog | None) -> None:
+    """A cascade confirmation covers exactly the catalog used to compute its plan."""
+    if reviewed is not None and config_canonical.catalog_config_hash(
+        current
+    ) != config_canonical.catalog_config_hash(reviewed):
+        raise ValueError(
+            "The catalog changed after preview. Reopen the deletion dialog and review the dependencies again."
+        )
+
+
 def delete_source_cascade(
     workspace: str | Path,
     source_id: str,
+    *,
+    reviewed_catalog: model.Catalog | None = None,
 ) -> SourceCascadePlan:
     """Delete one source and every catalog definition that depends on it.
 
@@ -3177,12 +3211,12 @@ def delete_source_cascade(
     resulting workspace is validated before the deletion is committed.
     """
 
-    catalog = load(workspace)
-    plan = source_cascade_plan(catalog, source_id)
-    processor_ids = set(plan.processor_ids)
-    metric_ids = set(plan.metric_ids)
-
     with workspace_configuration_transaction(workspace):
+        catalog = load(workspace)
+        _check_reviewed_catalog(catalog, reviewed_catalog)
+        plan = source_cascade_plan(catalog, source_id)
+        processor_ids = set(plan.processor_ids)
+        metric_ids = set(plan.metric_ids)
         pipelines_path = _catalog_file(workspace, "pipelines.yaml")
         pipelines = _read_yaml(pipelines_path)
         sources = pipelines.get("sources", [])
@@ -3251,6 +3285,7 @@ def delete_processor_cascade(
     processor_id: str,
     *,
     source_columns_by_id: Mapping[str, Iterable[str]] | None = None,
+    reviewed_catalog: model.Catalog | None = None,
 ) -> ProcessorCascadePlan:
     """Delete exactly one processor and every catalog definition that depends on it.
 
@@ -3262,11 +3297,11 @@ def delete_processor_cascade(
     seed by declaration alone.
     """
 
-    catalog = load(workspace)
-    plan = processor_cascade_plan(catalog, processor_id)
-    metric_ids = set(plan.metric_ids)
-
     with workspace_configuration_transaction(workspace):
+        catalog = load(workspace)
+        _check_reviewed_catalog(catalog, reviewed_catalog)
+        plan = processor_cascade_plan(catalog, processor_id)
+        metric_ids = set(plan.metric_ids)
         processors_path = _catalog_file(workspace, "processors.yaml")
         processors = _read_yaml(processors_path)
         processor_defs = processors.get("processors", [])
@@ -3324,6 +3359,7 @@ def delete_metric_definition(
     *,
     cascade_tiles: bool,
     source_columns_by_id: Mapping[str, Iterable[str]] | None = None,
+    reviewed_catalog: model.Catalog | None = None,
 ) -> MetricDeletePlan:
     """Delete exactly one metric after explicit handling of its dependencies.
 
@@ -3331,17 +3367,19 @@ def delete_metric_definition(
     targets. Report tiles may be removed only when ``cascade_tiles`` is true.
     """
 
-    catalog = load(workspace)
-    plan = metric_delete_plan(catalog, metric_id)
-    if plan.dependent_metric_ids:
-        names = ", ".join(plan.dependent_metric_ids)
-        raise ValueError(f"metric {plan.metric_id!r} is required by dependent metric(s): {names}")
-    if plan.tile_locations and not cascade_tiles:
-        raise ValueError(
-            f"metric {plan.metric_id!r} is used by report tiles; choose the tile cascade explicitly"
-        )
-
     with workspace_configuration_transaction(workspace):
+        catalog = load(workspace)
+        _check_reviewed_catalog(catalog, reviewed_catalog)
+        plan = metric_delete_plan(catalog, metric_id)
+        if plan.dependent_metric_ids:
+            names = ", ".join(plan.dependent_metric_ids)
+            raise ValueError(
+                f"metric {plan.metric_id!r} is required by dependent metric(s): {names}"
+            )
+        if plan.tile_locations and not cascade_tiles:
+            raise ValueError(
+                f"metric {plan.metric_id!r} is used by report tiles; choose the tile cascade explicitly"
+            )
         metrics_path = _catalog_file(workspace, "metrics.yaml")
         metrics = _read_yaml(metrics_path)
         metric_defs = metrics.get("metrics", {})
@@ -3607,6 +3645,62 @@ def _replace_or_append(items: list[Any], definition: dict[str, Any]) -> None:
     items.append(definition)
 
 
+def workspace_settings_payload(catalog: model.Catalog) -> dict[str, Any]:
+    """The fields written together by Settings, including the report theme."""
+    defaults = catalog.pipelines.defaults
+    return {
+        "workspace_name": catalog.pipelines.workspace,
+        "time_zone": defaults.time_zone,
+        "calendar_grains": list(defaults.calendar.grains),
+        "week_start": defaults.calendar.week_start,
+        "dashboard_theme": catalog.dashboards.theme,
+    }
+
+
+def require_unchanged(label: str, current: Any, expected_hash: str) -> None:
+    """Compare the persisted content while holding the workspace write lock."""
+    if config_canonical.config_hash(current) != expected_hash:
+        raise ValueError(f"{label} changed since editing started. Reload and review your changes.")
+
+
+def require_definition_baseline(
+    workspace: str | Path,
+    *,
+    kind: str,
+    target_id: str,
+    original_id: str | None,
+    expected_hash: str,
+) -> None:
+    """Check both the edited object and any newly claimed ID inside a transaction."""
+    catalog = load(workspace)
+    items: Iterable[model.Source | model.Processor]
+    if kind == "source":
+        items = catalog.pipelines.sources
+    elif kind == "processor":
+        items = catalog.processors.processors
+    else:
+        raise ValueError(f"Unknown definition kind {kind!r}")
+    by_id = {item.id: item for item in items}
+    if target_id != original_id and target_id in by_id:
+        raise ValueError(f"{kind.title()} {target_id!r} already exists. Choose a new ID.")
+    if original_id is not None:
+        item = by_id.get(original_id)
+        current = item.model_dump(mode="json", by_alias=True, exclude_none=True) if item else None
+        require_unchanged(f"{kind.title()} {original_id!r}", current, expected_hash)
+
+
+def require_metric_baseline(workspace: Path, metric_id: str, expected_hash: str | None) -> None:
+    """Check the original definition inside the caller's catalog transaction."""
+    current = load(workspace).metrics.metrics.get(metric_id)
+    if expected_hash is None:
+        if current is not None:
+            raise ValueError(f"Metric {metric_id!r} already exists.")
+    elif current is None or config_canonical.config_hash(metric_to_dict(current)) != expected_hash:
+        raise ValueError(
+            f"Metric {metric_id!r} changed since editing started. Reload and review your changes."
+        )
+
+
 def write_metric_definition(
     workspace: str | Path,
     metric_name: str,
@@ -3661,6 +3755,7 @@ def rename_processor_definition(
     old_id: str,
     processor_def: dict[str, Any],
     *,
+    expected_hash: str | None = None,
     source_columns_by_id: Mapping[str, Iterable[str]] | None = None,
 ) -> list[str]:
     """Rename one processor and retarget every metric processor reference.
@@ -3674,10 +3769,17 @@ def rename_processor_definition(
     new_id = str(processor_def.get("id", "")).strip()
     if not new_id:
         raise ValueError("processor definition must include `id`")
-    if new_id == old_id:
-        return write_processor_definition(workspace, processor_def)
-
     with workspace_configuration_transaction(workspace):
+        if expected_hash is not None:
+            require_definition_baseline(
+                workspace,
+                kind="processor",
+                target_id=new_id,
+                original_id=old_id,
+                expected_hash=expected_hash,
+            )
+        if new_id == old_id:
+            return write_processor_definition(workspace, processor_def)
         processors_path = _catalog_file(workspace, "processors.yaml")
         processors = _read_yaml(processors_path)
         processor_defs = processors.get("processors", [])
@@ -4017,7 +4119,8 @@ def prepare_report_change(
     return ReviewedReportChange(revision, data, description, diff, warnings)
 
 
-def require_report_revision(workspace: Path, revision: str | None) -> None:
+def require_catalog_revision(workspace: Path, revision: str | None) -> None:
+    """Check a reviewed catalog snapshot while holding the workspace write lock."""
     if config_canonical.catalog_config_hash(load(workspace)) != revision:
         raise ValueError("The catalog changed after preview. Reload and review the edit again.")
 
@@ -4025,7 +4128,7 @@ def require_report_revision(workspace: Path, revision: str | None) -> None:
 def apply_report_change(workspace: Path, change: ReviewedReportChange) -> None:
     """Compare and publish the reviewed document inside the shared authoring lock."""
     with workspace_configuration_transaction(workspace):
-        require_report_revision(workspace, change.base_revision)
+        require_catalog_revision(workspace, change.base_revision)
         _write_yaml(_catalog_file(workspace, "dashboards.yaml"), change.dashboards)
 
 

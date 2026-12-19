@@ -975,9 +975,7 @@ def test_line_chart_maps_color_and_style_to_independent_dimensions() -> None:
     assert {trace.line.dash for trace in known} != {trace.line.dash for trace in anonymous}
     assert len({trace.marker.symbol for trace in known}) == 1
     assert len({trace.marker.symbol for trace in anonymous}) == 1
-    assert {trace.marker.symbol for trace in known} != {
-        trace.marker.symbol for trace in anonymous
-    }
+    assert {trace.marker.symbol for trace in known} != {trace.marker.symbol for trace in anonymous}
     assert all("markers" in str(trace.mode) for trace in figure.data)
 
 
@@ -1426,9 +1424,7 @@ def test_sankey_chart_connects_every_adjacent_step_in_ordered_path() -> None:
         "Campaign",
     ]
     assert len(trace["link"]["source"]) == _marketing_frame().height * 2
-    assert list(trace["link"]["value"]) == pytest.approx(
-        [80.0, 80.0, 30.0, 30.0, 50.0, 50.0]
-    )
+    assert list(trace["link"]["value"]) == pytest.approx([80.0, 80.0, 30.0, 30.0, 50.0, 50.0])
 
 
 @pytest.mark.unit

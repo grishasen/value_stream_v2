@@ -8,6 +8,7 @@ are independently valid; only the active source identity changes.
 from __future__ import annotations
 
 import copy
+from types import ModuleType
 
 import pytest
 
@@ -48,7 +49,7 @@ def _draft_for_source(source_id: str) -> dict:
                         "negative_values": ["Impression"],
                     },
                 }
-            ]
+            ],
         },
         "metrics": {
             "catalog_version": 2,
@@ -62,7 +63,7 @@ def _draft_for_source(source_id: str) -> dict:
                         "den": {"col": "Count"},
                     },
                 }
-            }
+            },
         },
         "dashboards": {
             "catalog_version": 2,
@@ -86,12 +87,14 @@ def _draft_for_source(source_id: str) -> dict:
                         }
                     ],
                 }
-            ]
+            ],
         },
     }
 
 
-def _seed_review_state(st: object, page: object, *, base: dict, pending: dict, kind: str) -> None:
+def _seed_review_state(
+    st: ModuleType, page: ModuleType, *, base: dict, pending: dict, kind: str
+) -> None:
     session_state = st.session_state
     if session_state.get("pending_review_regression_initialized"):
         return
@@ -142,7 +145,7 @@ def test_deterministic_source_replacement_requires_explicit_review_and_can_be_ac
         from tests.unit.test_ai_studio_pending_review_regression import (  # noqa: PLC0415
             _seed_review_state,
         )
-        from valuestream.ui.pages import ai_config_studio as page  # noqa: PLC0415
+        from valuestream.ui.views import ai_config_studio as page  # noqa: PLC0415
 
         _seed_review_state(
             st,
@@ -201,7 +204,7 @@ def test_provider_source_replacement_remains_blocked_by_inactive_scope_contract(
         from tests.unit.test_ai_studio_pending_review_regression import (  # noqa: PLC0415
             _seed_review_state,
         )
-        from valuestream.ui.pages import ai_config_studio as page  # noqa: PLC0415
+        from valuestream.ui.views import ai_config_studio as page  # noqa: PLC0415
 
         _seed_review_state(
             st,
@@ -251,7 +254,7 @@ def test_invalid_removal_displays_its_inactive_scope_validation_reason() -> None
         from tests.unit.test_ai_studio_pending_review_regression import (  # noqa: PLC0415
             _seed_review_state,
         )
-        from valuestream.ui.pages import ai_config_studio as page  # noqa: PLC0415
+        from valuestream.ui.views import ai_config_studio as page  # noqa: PLC0415
 
         _seed_review_state(
             st,

@@ -88,7 +88,7 @@ def workflow_from_handoff(value: object) -> AuthoringWorkflow | None:
 
 
 def start_journey(
-    session_state: MutableMapping[str, Any],
+    session_state: MutableMapping[Any, Any],
     *,
     workflow: AuthoringWorkflow,
 ) -> str:
@@ -124,7 +124,7 @@ def start_journey(
 
 
 def record_event(
-    session_state: MutableMapping[str, Any],
+    session_state: MutableMapping[Any, Any],
     *,
     event: AuthoringEvent,
     workflow: AuthoringWorkflow,
@@ -187,7 +187,7 @@ def record_event(
 
 
 def abandon_and_reset(
-    session_state: MutableMapping[str, Any],
+    session_state: MutableMapping[Any, Any],
     *,
     workflow: AuthoringWorkflow,
 ) -> None:
@@ -210,7 +210,7 @@ def abandon_and_reset(
     _clear_journey_state(session_state)
 
 
-def abandon_active_journey(session_state: MutableMapping[str, Any]) -> bool:
+def abandon_active_journey(session_state: MutableMapping[Any, Any]) -> bool:
     """Record and clear the unfinished journey when in-app navigation leaves authoring."""
 
     if not session_state.get(_JOURNEY_ID_KEY) or session_state.get(_JOURNEY_COMPLETE_KEY):
@@ -238,7 +238,7 @@ def abandon_active_journey(session_state: MutableMapping[str, Any]) -> bool:
     return True
 
 
-def _clear_journey_state(session_state: MutableMapping[str, Any]) -> None:
+def _clear_journey_state(session_state: MutableMapping[Any, Any]) -> None:
     for key in (
         _JOURNEY_ID_KEY,
         _JOURNEY_STARTED_KEY,

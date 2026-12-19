@@ -650,7 +650,9 @@ def recipe_binding_options(  # noqa: PLR0912 - dimensions, stages, and state pro
                 )
             )
     field_order = {field: index for index, field in enumerate(fields)}
-    type_order = {state_type: index for index, state_type in enumerate(item.state_types)}
+    type_order: dict[str, int] = {
+        state_type: index for index, state_type in enumerate(item.state_types)
+    }
     return sorted(
         out,
         key=lambda option: (

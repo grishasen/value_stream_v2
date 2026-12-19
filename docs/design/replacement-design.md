@@ -1375,14 +1375,42 @@ Replaces the current `report_builder/` and most manual `config_generator/` editi
 - **Settings** — edit `pipelines.yaml` workspace defaults such as workspace name, time zone, calendar grains, and week start, plus `dashboards.yaml` theme settings.
 - **Export current workspace** — put validation and individual catalog-file downloads before collapsed YAML previews. Export describes the applied workspace; it is not a save action for an unapplied object draft.
 
-The implemented Builder presents these areas through a compact jump outline,
-Back/Continue actions, and one current task. A changed object becomes a
+When there are no tiles, Home and Workspace Health offer the same four-step
+first report flow. Connect a source, choose a question and breakdowns, review
+and save a KPI card, then explicitly run the source and open the saved page.
+Existing calculations are reused unchanged. A new calculation adds a processor
+and metric in the same transaction as the report. The recipe editor can also
+create the first dashboard and page with its recommended tile.
+
+The full Builder presents these areas through a compact jump outline,
+page-level Back/Continue actions, and one current task. Editor fragments
+update the separate Apply slot. Workspace Health links to catalog objects
+and offers the first report flow. Individual editors offer missing prerequisites. Both Health and
+Export route draft links to the corresponding editor and its baseline check.
+A changed object becomes a
 canonical, session-local revision with one visible **Apply to workspace**
 action; navigation preserves it until Apply or Discard. Successful apply ends
-in either **Open report** or an explicit **Run data** handoff. Validation and
+in **Open report**, **Create report tile**, or **Run data** according to
+current aggregate coverage and report bindings. Validation and
 review status are summarized in Workspace Health rather than duplicated above
 every step. Shared report/home metric cards use breakpoint-aware grids, and
 both UI and Plotly themes use explicit light/dark surface and contrast tokens.
+
+Source, processor and metric updates compare the definition hash captured
+when the editor opened with the persisted definition under the write lock.
+Creates and processor renames check ID availability there as well. Settings
+compare the workspace defaults and theme as one unit. Chat guidance compares
+the normalized prompt and descriptions locally and again under the same lock.
+Recipe recovery stores inputs and resolves IDs against current definitions.
+Review and Apply actions cannot be restored from a checkpoint.
+
+After Apply, the pending source set and report destination are independent.
+A successful latest run with the current source computation hash resolves its
+source. The target tile must still have aggregate coverage for its grain.
+Source, processor, and metric deletion dialogs bind confirmation to the full
+reviewed catalog hash. The writer checks it before planning the cascade under
+the same lock. Metrics with missing processors remain selectable for a
+validated repair of all unresolved bindings in one transaction.
 While safe drafts exist, Builder also maintains an atomic seven-day recovery
 checkpoint under workspace `meta/`. It contains only JSON-safe, non-secret
 registry state, step, timestamp, and full base-catalog hash. Catalog drift

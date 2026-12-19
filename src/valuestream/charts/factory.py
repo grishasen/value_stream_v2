@@ -7,6 +7,7 @@ import json
 import math
 import re
 from collections.abc import Iterable, Mapping
+from functools import partial
 from itertools import pairwise
 from typing import Any
 
@@ -653,7 +654,7 @@ def _scatter_size_column(
     scaled = pl.when(sanitized > 0.0).then((sanitized + 1.0).log()).otherwise(0.0)
     out = rows.with_columns(scaled.alias(marker_size))
     max_size = out[marker_size].max()
-    if max_size is None or max_size <= 0:
+    if not isinstance(max_size, float) or max_size <= 0:
         return rows, None
     return out, marker_size
 
@@ -1249,10 +1250,10 @@ def _gauge(rows: pl.DataFrame, tile: Mapping[str, Any], theme: Mapping[str, Any]
     subplot_titles = _gauge_subplot_titles(
         rows,
         dimension_fields,
-        row_count,
-        col_count,
-        row_lookup,
-        col_lookup,
+        row_count=row_count,
+        col_count=col_count,
+        row_lookup=row_lookup,
+        col_lookup=col_lookup,
     )
     fig = make_subplots(
         rows=row_count,
@@ -1369,6 +1370,7 @@ def _gauge_grid(
 def _gauge_subplot_titles(
     rows: pl.DataFrame,
     dimension_fields: list[str],
+    *,
     row_count: int,
     col_count: int,
     row_lookup: Mapping[str, int],
@@ -1810,7 +1812,7 @@ def _with_descriptive_metric_column(
             rows.with_columns(
                 pl.col(digest_col)
                 .map_elements(
-                    lambda payload, fn=quantile_fn, q=quantile: float(fn(payload, q)),
+                    partial(quantile_fn, q=quantile),
                     return_dtype=pl.Float64,
                 )
                 .alias(metric_col)
@@ -2013,11 +2015,7 @@ def _funnel_stage_rows(rows: pl.DataFrame, stages: list[str]) -> pl.DataFrame:
     if not stages:
         raise ValueError("funnel requires explicit stage-count state names")
     out: list[dict[str, Any]] = []
-    group_columns = [
-        column
-        for column in rows.columns
-        if column not in set(stages)
-    ]
+    group_columns = [column for column in rows.columns if column not in set(stages)]
     for row in rows.iter_rows(named=True):
         groups = {column: row[column] for column in group_columns}
         for stage in stages:
@@ -2566,7 +2564,7 @@ def _apply_y_axis_labels(
 ) -> None:
     """Apply primary and secondary labels without crossing dual-axis semantics."""
 
-    axis_layout = {"automargin": True}
+    axis_layout: dict[str, Any] = {"automargin": True}
     if standoff is not None:
         axis_layout["title_standoff"] = standoff
     if y_title and not _has_facets(tile):
@@ -2578,11 +2576,7 @@ def _apply_y_axis_labels(
         if standoff is not None:
             secondary_axis_layout["title_standoff"] = standoff
         if chart == "combo" and not bool(tile.get("shared_y_axis", False)):
-            y2_title = str(
-                tile.get("y2_axis_title")
-                or tile.get("secondary_metric")
-                or ""
-            )
+            y2_title = str(tile.get("y2_axis_title") or tile.get("secondary_metric") or "")
             if y2_title:
                 secondary_axis_layout["title_text"] = y2_title
         if chart != "combo" or not bool(tile.get("shared_y_axis", False)):
@@ -2911,9 +2905,7 @@ def _apply_value_format(fig: go.Figure, tile: Mapping[str, Any]) -> None:
         fig.update_xaxes(tickformat=value_format)
         for trace in fig.data:
             if hasattr(trace, "x"):
-                trace.update(
-                    hovertemplate=f"%{{y}}<br>%{{x:{value_format}}}<extra></extra>"
-                )
+                trace.update(hovertemplate=f"%{{y}}<br>%{{x:{value_format}}}<extra></extra>")
         return
     fig.update_coloraxes(colorbar_tickformat=value_format)
     fig.update_yaxes(tickformat=value_format)

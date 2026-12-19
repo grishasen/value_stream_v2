@@ -197,7 +197,7 @@ def test_parse_time_trend_defaults_missing_color_to_grouped_dimension() -> None:
 @pytest.mark.unit
 def test_parse_intent_ignores_llm_grain_and_infers_month_from_question() -> None:
     catalog = load(Path("examples/demo"))
-    payload = {
+    payload: dict[str, object] = {
         "metric": "clicks_e4cbbaaa71be3fb4",
         "response": "text",
         "group_by": [],
@@ -659,7 +659,7 @@ def test_manifest_exposes_per_metric_chart_kinds() -> None:
 @pytest.mark.unit
 def test_parse_intent_rejects_unknown_dimension() -> None:
     catalog = load(Path("examples/demo"))
-    payload = {
+    payload: dict[str, object] = {
         "metric": "VS_Engagement_Rate",
         "response": "text",
         "group_by": ["CustomerID"],

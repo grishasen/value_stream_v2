@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from valuestream.config import model
-from valuestream.ui.pages.reports import (
+from valuestream.ui.views.reports import (
     _empty_tile_message,
     _freshness_grain_for_metric,
     _latest_data_notice,

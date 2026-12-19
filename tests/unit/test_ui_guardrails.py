@@ -149,8 +149,8 @@ def test_streamlit_ui_uses_native_components_instead_of_rendered_html() -> None:
 
 @pytest.mark.unit
 def test_configuration_editors_use_one_truthful_action_vocabulary() -> None:
-    builder_source = (UI_ROOT / "pages" / "config_builder.py").read_text(encoding="utf-8")
-    studio_source = (UI_ROOT / "pages" / "ai_config_studio.py").read_text(encoding="utf-8")
+    builder_source = (UI_ROOT / "views" / "config_builder.py").read_text(encoding="utf-8")
+    studio_source = (UI_ROOT / "views" / "ai_config_studio.py").read_text(encoding="utf-8")
     combined = builder_source + studio_source
 
     for action in ("Jump to step", "Back", "Continue", "Apply to workspace"):
@@ -170,8 +170,8 @@ def test_configuration_editors_use_one_truthful_action_vocabulary() -> None:
 
 @pytest.mark.unit
 def test_ambiguous_configuration_controls_keep_targeted_help() -> None:
-    builder_source = (UI_ROOT / "pages" / "config_builder.py").read_text(encoding="utf-8")
-    studio_source = (UI_ROOT / "pages" / "ai_config_studio.py").read_text(encoding="utf-8")
+    builder_source = (UI_ROOT / "views" / "config_builder.py").read_text(encoding="utf-8")
+    studio_source = (UI_ROOT / "views" / "ai_config_studio.py").read_text(encoding="utf-8")
 
     for key in ("source.reader", "processor.kind", "metric.kind", "report.chart"):
         assert f'config_help.field_help("{key}")' in builder_source
@@ -400,12 +400,14 @@ def test_dashboard_theme_carries_app_background(monkeypatch: pytest.MonkeyPatch)
     assert light["plot_bgcolor"] == "#ffffff"
     assert dark["paper_bgcolor"] == "#162438"
     assert dark["plot_bgcolor"] == "#162438"
+    assert isinstance(dark["colorway"], list)
     assert dark["colorway"][:2] == ["#4B73F0", "#22C7F3"]
     assert light["font"] == {
         "color": "#17202a",
         "family": theme.PLOTLY_FONT_FAMILY,
         "size": theme.PLOTLY_BODY_SIZE,
     }
+    assert isinstance(dark["hoverlabel"], dict)
     assert dark["hoverlabel"]["font"]["size"] == theme.PLOTLY_COMPACT_SIZE
 
 
@@ -469,6 +471,7 @@ def test_dashboard_theme_resolves_true_light_tile_overrides(
     assert resolved["template"] == "valuestream_light"
     assert resolved["paper_bgcolor"] == "#ffffff"
     assert resolved["plot_bgcolor"] == "#ffffff"
+    assert isinstance(resolved["colorway"], list)
     assert resolved["colorway"][:2] == ["#0072B2", "#D55E00"]
     assert resolved["category_colors"] == {"Channel": {"Web": "#0072B2"}}
 
@@ -555,7 +558,7 @@ def test_theme_covers_surface_gaps_native_theming_cannot_express() -> None:
 @pytest.mark.unit
 def test_summary_metrics_use_card_helper() -> None:
     direct_metric_calls: list[str] = []
-    for relative_path in ("pages/data_load.py", "pages/home.py"):
+    for relative_path in ("views/data_load.py", "views/home.py"):
         path = UI_ROOT / relative_path
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in ast.walk(tree):
@@ -563,7 +566,7 @@ def test_summary_metrics_use_card_helper() -> None:
                 direct_metric_calls.append(f"{relative_path}:{node.lineno}")
 
     components_source = (UI_ROOT / "components.py").read_text(encoding="utf-8")
-    reports_source = (UI_ROOT / "pages" / "reports.py").read_text(encoding="utf-8")
+    reports_source = (UI_ROOT / "views" / "reports.py").read_text(encoding="utf-8")
 
     assert not direct_metric_calls, (
         "Summary metrics should use components.metric_cards:\n" + "\n".join(direct_metric_calls)

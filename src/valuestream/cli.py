@@ -211,6 +211,7 @@ def _render_run_details(console: Console, result: PipelineRunResult) -> None:
 def query(
     workspace_dir: str,
     metric_name: str,
+    *,
     group_by: tuple[str, ...],
     where_clauses: tuple[str, ...],
     grain: str,
@@ -582,6 +583,7 @@ def serve_api(
 def generate_pega_dummy(
     source_path: str,
     output_dir: str,
+    *,
     start_date: str,
     end_date: str | None,
     days: int | None,
@@ -592,7 +594,6 @@ def generate_pega_dummy(
     seed: int,
     file_prefix: str,
     compression: str,
-    *,
     overwrite: bool,
 ) -> None:
     """Generate synthetic Pega-shaped interaction-history Parquet data."""

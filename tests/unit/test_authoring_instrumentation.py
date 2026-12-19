@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from functools import partial
 
 import pytest
 
@@ -81,16 +82,18 @@ def test_handoff_origin_is_strictly_allowlisted() -> None:
 @pytest.mark.unit
 def test_once_events_are_deduplicated() -> None:
     state: dict[str, object] = {}
-    kwargs = {
-        "event": instrumentation.AuthoringEvent.CONSENT_CONFIRMED,
-        "workflow": instrumentation.AuthoringWorkflow.AI_STUDIO,
-        "stage": instrumentation.AuthoringStage.CONSENT,
-        "outcome": instrumentation.AuthoringOutcome.SUCCESS,
-        "once": True,
-    }
+    record = partial(
+        instrumentation.record_event,
+        state,
+        event=instrumentation.AuthoringEvent.CONSENT_CONFIRMED,
+        workflow=instrumentation.AuthoringWorkflow.AI_STUDIO,
+        stage=instrumentation.AuthoringStage.CONSENT,
+        outcome=instrumentation.AuthoringOutcome.SUCCESS,
+        once=True,
+    )
 
-    assert instrumentation.record_event(state, **kwargs) is True
-    assert instrumentation.record_event(state, **kwargs) is False
+    assert record() is True
+    assert record() is False
 
 
 @pytest.mark.unit

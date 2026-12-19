@@ -837,7 +837,7 @@ def _apply_time_range(
         return frame
     grain = model.normalize_grain_name(grain)
     if grain == "daily":
-        column = next(
+        column: str | None = next(
             (candidate for candidate in ("Day", "day", "as_of_date") if candidate in frame.columns),
             None,
         )
@@ -984,7 +984,7 @@ def _metric_output_columns(  # noqa: PLR0911
     if isinstance(metric, model.FrequencyThresholdShareMetric):
         return frequency_threshold_share_outputs(metric_name)
     if isinstance(metric, model.LifecycleSummaryMetric):
-        configured = [column for column in metric.outputs if column in frame.columns]
+        configured: list[str] = [column for column in metric.outputs if column in frame.columns]
         return configured or [
             column for column in _LIFECYCLE_OUTPUT_COLUMNS if column in frame.columns
         ]

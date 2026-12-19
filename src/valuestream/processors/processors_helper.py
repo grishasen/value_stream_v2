@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from functools import partial
-from typing import Any, TypeVar, cast
+from typing import Any, cast
 
 import polars as pl
 
@@ -16,7 +16,6 @@ from valuestream.processors.context import PROVENANCE_COLUMNS, ChunkContext
 from valuestream.states import cpc, hll, kll, tdigest, theta, topk
 
 _FrameLike = pl.DataFrame | pl.LazyFrame
-_TFrame = TypeVar("_TFrame", pl.DataFrame, pl.LazyFrame)
 DistributionSketchSpec = tuple[str, str, int, pl.Expr]
 _DISTRIBUTION_SKETCH_STRUCT = "__valuestream_distribution_sketches"
 
@@ -92,13 +91,13 @@ def period_from_column(column: str | None) -> pl.Expr:
     return pl.lit("ALL")
 
 
-def with_provenance(
-    frame: _TFrame,
+def with_provenance[TFrame: (pl.DataFrame, pl.LazyFrame)](
+    frame: TFrame,
     processor_config_hash: str,
     ctx: ChunkContext,
     *,
     period: pl.Expr,
-) -> _TFrame:
+) -> TFrame:
     return frame.with_columns(
         pl.lit(ctx.pipeline_run_id).alias("pipeline_run_id"),
         pl.lit(ctx.chunk_id).alias("chunk_id"),
@@ -176,9 +175,7 @@ def sketch_build_expr(
     raw_extra = spec_extra(spec)
     source_column = str(getattr(spec, "source_column", "") or "")
     if source_column not in existing:
-        raise ValueError(
-            f"state {name!r} requires missing source column {source_column!r}"
-        )
+        raise ValueError(f"state {name!r} requires missing source column {source_column!r}")
     helper = f"__values_{name}"
     values = filtered_column(source_column, raw_extra)
     string_values = (
@@ -197,10 +194,10 @@ def sketch_build_expr(
     return values.alias(helper), (name, spec.type, _sketch_k(spec))
 
 
-def postprocess_sketches(
-    frame: _TFrame,
+def postprocess_sketches[TFrame: (pl.DataFrame, pl.LazyFrame)](
+    frame: TFrame,
     sketch_columns: list[tuple[str, str, int]],
-) -> _TFrame:
+) -> TFrame:
     out = frame
     schema = _frame_schema(out)
     columns = set(schema.names())
@@ -254,7 +251,7 @@ def distribution_sketch_expr(sketches: list[DistributionSketchSpec]) -> pl.Expr:
     ).alias(_DISTRIBUTION_SKETCH_STRUCT)
 
 
-def unnest_distribution_sketches(frame: _TFrame) -> _TFrame:
+def unnest_distribution_sketches[TFrame: (pl.DataFrame, pl.LazyFrame)](frame: TFrame) -> TFrame:
     """Unnest the shared distribution-sketch struct when it is present."""
 
     if _DISTRIBUTION_SKETCH_STRUCT not in _frame_columns(frame):
@@ -355,31 +352,41 @@ def merge_state_frame(  # noqa: PLR0912
     for name, state_type, sketch_k in sketch_columns:
         helper = f"__merge_{name}"
         if state_type == "cpc":
-            merged = _merge_sketch_column(merged, name, helper, cpc.merge, "lg_k", sketch_k)
+            merged = _merge_sketch_column(
+                merged, name, helper, merge_fn=cpc.merge, kwarg="lg_k", k=sketch_k
+            )
         elif state_type == "hll":
-            merged = _merge_sketch_column(merged, name, helper, hll.merge, "lg_k", sketch_k)
+            merged = _merge_sketch_column(
+                merged, name, helper, merge_fn=hll.merge, kwarg="lg_k", k=sketch_k
+            )
         elif state_type == "theta":
-            merged = _merge_sketch_column(merged, name, helper, theta.merge, "lg_k", sketch_k)
+            merged = _merge_sketch_column(
+                merged, name, helper, merge_fn=theta.merge, kwarg="lg_k", k=sketch_k
+            )
         elif state_type == "tdigest":
-            merged = _merge_sketch_column(merged, name, helper, tdigest.merge, "k", sketch_k)
+            merged = _merge_sketch_column(
+                merged, name, helper, merge_fn=tdigest.merge, kwarg="k", k=sketch_k
+            )
         elif state_type == "kll":
-            merged = _merge_sketch_column(merged, name, helper, kll.merge, "k", sketch_k)
+            merged = _merge_sketch_column(
+                merged, name, helper, merge_fn=kll.merge, kwarg="k", k=sketch_k
+            )
         elif state_type == "topk":
             merged = _merge_sketch_column(
                 merged,
                 name,
                 helper,
-                topk.merge,
-                "lg_max_map_size",
-                sketch_k,
+                merge_fn=topk.merge,
+                kwarg="lg_max_map_size",
+                k=sketch_k,
             )
     return merged
 
 
-def ensure_state_columns(
-    frame: _TFrame,
+def ensure_state_columns[TFrame: (pl.DataFrame, pl.LazyFrame)](
+    frame: TFrame,
     state_specs: dict[str, model.StateSpec],
-) -> _TFrame:
+) -> TFrame:
     """Materialize missing state columns with neutral values."""
     out = frame
     columns = _frame_columns(out)
@@ -505,6 +512,7 @@ def _merge_sketch_column(
     frame: pl.DataFrame,
     name: str,
     helper: str,
+    *,
     merge_fn: Callable[..., bytes],
     kwarg: str,
     k: int,

@@ -72,14 +72,15 @@ def resolve_tile_presentation(  # noqa: PLR0912
     color = out.get("color")
     horizontal = out.get("chart") == "bar" and out.get("orientation") == "horizontal"
     if isinstance(x, str):
-        out.setdefault("y_axis_title" if horizontal else "x_axis_title", labels.get(x, humanize_identifier(x)))
+        out.setdefault(
+            "y_axis_title" if horizontal else "x_axis_title", labels.get(x, humanize_identifier(x))
+        )
     if isinstance(y, str):
         y_label = labels.get(y, humanize_identifier(y))
         if (
             display is not None
             and display.unit
-            and str(out.get("chart", ""))
-            not in {"experiment_z_score", "experiment_odds_ratio"}
+            and str(out.get("chart", "")) not in {"experiment_z_score", "experiment_odds_ratio"}
         ):
             y_label = _label_with_unit(y_label, display.unit)
         out.setdefault("x_axis_title" if horizontal else "y_axis_title", y_label)
@@ -100,7 +101,11 @@ def metric_quality(catalog: model.Catalog, metric_name: str) -> MetricQuality:
     if metric is None:
         return MetricQuality()
     processor = next(
-        (candidate for candidate in catalog.processors.processors if candidate.id == metric.processor),
+        (
+            candidate
+            for candidate in catalog.processors.processors
+            if candidate.id == metric.processor
+        ),
         None,
     )
     if isinstance(metric, model.ApproxDistinctCountMetric):

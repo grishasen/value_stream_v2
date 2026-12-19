@@ -21,6 +21,7 @@ from valuestream.mcp.server import create_server
 async def _call(server: Any, tool: str, **arguments: Any) -> dict[str, Any]:
     result = await server.call_tool(tool, arguments)
     assert not result.is_error, result.content
+    assert isinstance(result.structured_content, dict)
     return result.structured_content
 
 

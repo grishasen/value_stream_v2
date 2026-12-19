@@ -158,17 +158,25 @@ The Streamlit app loads a `ValueStreamContext` for the active workspace. The
 context contains the resolved workspace path, loaded catalog, validation result,
 and shortened catalog hash. Page modules consume that context directly.
 
+The shell registers routes with `st.navigation`. Keep page implementations in
+`ui/views/`. A directory called `pages/` beside `ui/app.py` activates Streamlit's
+file-based routing before the shell runs. On a cold start this can reject a
+valid bookmark or run a view module without rendering the page. When upgrading
+an existing checkout, check for a leftover `ui/pages/` directory, even if it
+contains only a Python cache.
+
 | Module | Responsibility |
 |---|---|
 | `ui/shell.py` | Page setup and navigation |
-| `ui/pages/data_load.py` | Upload, discovery, and source runs |
-| `ui/pages/reports.py` | Dashboard rendering, filters, presentation, inspect mode |
-| `ui/pages/catalog.py` | Catalog inventory and validation visibility |
-| `ui/pages/build.py` | Choice between sample-first and catalog-first authoring |
-| `ui/pages/config_builder.py` | Catalog-first builder, chat review, settings, and YAML export |
-| `ui/pages/ai_config_studio.py` | Sample-driven catalog drafting with optional model assistance |
-| `ui/pages/chat.py` | Aggregate-aware chat over selected metrics |
-| `ui/pages/ops.py` | Runs, source status, chunks, and operational controls |
+| `ui/views/data_load.py` | Upload, discovery, and source runs |
+| `ui/views/reports.py` | Dashboard rendering, filters, presentation, inspect mode |
+| `ui/views/catalog.py` | Catalog inventory and validation visibility |
+| `ui/views/build.py` | Choice between sample-first and catalog-first authoring |
+| `ui/views/config_builder.py` | Catalog-first builder, chat review, settings, and YAML export |
+| `ui/views/first_report.py` | Four-step first report setup and explicit source run |
+| `ui/views/ai_config_studio.py` | Sample-driven catalog drafting with optional model assistance |
+| `ui/views/chat.py` | Aggregate-aware chat over selected metrics |
+| `ui/views/ops.py` | Runs, source status, chunks, and operational controls |
 
 Shared UI primitives in `ui/components.py` provide responsive metric grids,
 compact summary-number formatting, validation cards, and searchable tables.
@@ -186,7 +194,7 @@ popover so operational pages can prioritize business and run status.
 | Add a processor | `src/valuestream/processors/registry.py`, config model/schema, processor specs, tests |
 | Add a metric kind | `src/valuestream/query/`, config model, tests, docs |
 | Add a chart kind | `src/valuestream/charts/`, `docs/reference/chart-catalog.md`, Builder recipes |
-| Add a UI workflow | `src/valuestream/ui/pages/`, shell navigation, user docs |
+| Add a UI workflow | `src/valuestream/ui/views/`, shell navigation, user docs |
 | Add a CLI command | `src/valuestream/cli.py`, README, user guide, runbook |
 
 ## Headless and Deferred Surfaces

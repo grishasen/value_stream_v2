@@ -15,6 +15,7 @@ import uuid
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from enum import StrEnum
+from functools import partial
 from typing import Any
 
 import polars as pl
@@ -172,7 +173,11 @@ _CATALOG_SCHEMA_DICTIONARY: dict[str, Any] = {
             "title": "display title",
             "metric": "existing metric id",
             "chart": "one chart kind from chart_required_field_dictionary",
-            "description": "optional plain-language report context",
+            "description": (
+                "State the question this tile answers, who qualifies and how to read the units. "
+                "For an index, identify the baseline and explain what 100 means. "
+                "When tiles share a metric, explain when to choose the other view."
+            ),
             "placement": "content or kpi_strip; kpi_strip requires chart=kpi_card",
             "kpi": "optional {comparison, comparison_period, sparkline_grain, sparkline_points, target}",
             "scale_mode": "absolute, index_100, or percent_change for line/stacked_area",
@@ -211,9 +216,16 @@ _PROCESSOR_KIND_DICTIONARY: dict[str, Any] = {
     },
     "frequency_response": {
         "purpose": (
-            "how the engagement rate changes after the 1st, 2nd, 3rd, ... impression of the "
-            "same action to the same customer in a fixed trailing window, to find when an "
-            "action should stop being shown"
+            "Compare engagement by impression number for the same action and customer "
+            "within the configured scope and trailing window."
+        ),
+        "chart_selection": (
+            "For absolute engagement by frequency use all customers and percent formatting. "
+            "For fatigue or frequency caps use a first-response line filtered by PriorPositive=false "
+            "only if PriorPositive is in group_by. For relative decay use scale_mode=index_100 "
+            "and value_format=number. Each line starts at 100 when its first rate is nonzero. "
+            "If intent is unclear, explain both views when available. Check impression counts "
+            "before suggesting a cap. Label the last bucket using max_frequency."
         ),
         "key_fields": [
             "columns.customer/interaction/action/rank",
@@ -1382,7 +1394,7 @@ def parse_ai_yaml_sections(text: str) -> dict[str, Any]:
 def merge_draft_sections(base_draft: dict[str, Any], sections: dict[str, Any]) -> dict[str, Any]:
     """Return a draft with normalized AI sections overlaid."""
 
-    merged = _deepcopy_yaml(base_draft)
+    merged: dict[str, Any] = _deepcopy_yaml(base_draft)
     for section in _SECTION_KEYS:
         if section in sections:
             merged[section] = _deepcopy_yaml(sections[section])
@@ -1651,7 +1663,7 @@ def filter_draft_by_selection(
 ) -> dict[str, Any]:
     """Filter pending draft objects and keep cross-references consistent."""
 
-    filtered = _deepcopy_yaml(draft)
+    filtered: dict[str, Any] = _deepcopy_yaml(draft)
     processor_ids = set(
         processor_ids_for_draft(filtered) if selected_processors is None else selected_processors
     )
@@ -2462,7 +2474,10 @@ def redact_hidden_field_mentions(
         for field in sorted({field for field in hidden_fields if field}, key=len, reverse=True)
     )
 
-    def redact_token(token: str, mention: re.Pattern[str], covering: tuple[str, ...]) -> str:
+    def redact_token(
+        match: re.Match[str], *, mention: re.Pattern[str], covering: tuple[str, ...]
+    ) -> str:
+        token = match.group(0)
         folded = token.casefold()
         if folded in preserved or any(name in folded for name in covering):
             return token
@@ -2471,9 +2486,7 @@ def redact_hidden_field_mentions(
     def redact_text(text: str) -> str:
         for token_pattern, mention, covering in rules:
             text = token_pattern.sub(
-                lambda match, mention=mention, covering=covering: redact_token(
-                    match.group(0), mention, covering
-                ),
+                partial(redact_token, mention=mention, covering=covering),
                 text,
             )
         return text

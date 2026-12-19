@@ -488,6 +488,10 @@ Builder. The landing page chooses a workflow but does not create a third
 authoring store.
 
 - **Configuration Builder** is the catalog-first, validation-first editor for the active workspace. Its compact outline covers workspace health, sources, processors, dimensions, metrics, reports/tiles, chat review, settings, and **Export current workspace**. Each object editor compares a canonical session-local revision with the applied object. Internal navigation preserves a dirty revision until the user applies or discards it; simply visiting a step cannot make it dirty. A current object exposes exactly one **Apply to workspace** action, and apply never starts ingestion. Source steps create new sources or edit existing ones in place, including reader runtime settings, schema keys, defaults, dataset filters, calculated fields, and the in-memory `materialize_transforms` execution toggle; create mode rejects an existing Source ID rather than replacing it. Create mode also exposes an explicit, optional bounded sample inspection after reader settings are entered. Opening the editor performs no read, the preview persists only field names and types in session state, and the observed names seed later source-field controls without changing catalog configuration or starting ingestion. An `OutcomeDate` or `OutcomeTime` timestamp in create mode deterministically seeds the standard Pega datetime, calendar, action-ID, and numeric-cast transforms, constrained by observed optional fields when a sample was loaded. Filters are authored either as rule rows (`field`, `operator`, `value`, `enabled`) or editable, validated raw expression-AST YAML; calculated fields become `derive_column` transforms with typed AST expressions. Processor steps edit group-by dimensions, one physical base grain, states, and optional processor filters. Metric editors show the computed output contract as a read-only list. Report controls that consume metric-owned measures select only from that list and persist the choice as `metric_output`; dimension roles remain separate. Page-settings writes merge into the existing page and preserve its tiles, dashboard layout, and theme. Chat review shows which aggregate metrics will be available to Chat With Data and edits chat-only LLM prompt/description guidance in `ai.yaml`; settings edit workspace defaults plus dashboard theme.
+  The Builder binds active forms to their opening revision. Source and
+  processor definitions, metric updates, settings and chat guidance are
+  checked again inside the workspace transaction. Report handoffs reconcile
+  pending sources against the run ledger before checking aggregate coverage.
 - **Digest state authoring** keeps storage and query roles separate without
   making the user repeat them. An unconditioned t-digest or KLL state is the
   persisted mergeable binary accumulator. Every structured processor-write
@@ -497,14 +501,24 @@ authoring store.
   additional named percentiles remain optional. Outcome-specific positive and
   negative digests remain internal curve/calibration inputs and are not
   auto-exposed.
+- **First report** is a four-step Builder view over the same YAML writers,
+  in-memory sample inspection and aggregate query layer. Its recovery copy
+  contains configuration choices and a catalog revision. Restoring requires
+  fresh inspection and review. Saving checks the reviewed revision under the
+  catalog lock and commits the proposed definitions together. An explicit
+  run uses the Data Load background runner. The report link checks the saved
+  tile path and aggregate coverage.
 - **Configuration Builder checkpointing** persists only privacy-filtered,
   JSON-safe draft registry state, the current step, a UTC timestamp, and the
   full base-catalog hash in `meta/config_builder_checkpoint.json`. Prompt,
   credential, provider, sample/upload, raw-provider, bytes, and DataFrame state
   is never written; a draft that would become incomplete is omitted. Restore
   remains subject to the object baseline and validation gates, catalog drift
-  requires explicit reconciliation, and the file expires after seven days or
-  is deleted when the recoverable registry becomes empty.
+  requires explicit reconciliation, and each copy expires after seven days.
+  A workspace checkpoint lock serializes publication and removal. When a
+  different session owns the current revision, Builder retains it as
+  `meta/config_builder_checkpoint.<sha256>.json` before replacing the main
+  file. Emptying a registry removes only the revision held by that session.
 - **AI Configuration Studio** is the sample-first, optionally model-assisted draft workflow. Uploaded bytes are preview-only; the user separately reviews the generated production source plan. CSV, Parquet, JSON, and explicitly detected Pega/archive samples receive format-specific reader defaults, while unsupported archive shapes fail before a misleading source can be drafted. Required-field mappings select only fields present in the approved schema. Sample values are excluded from model prompts by default. Approved schema names, types, null counts, and unique counts remain part of the prompt, while hidden field names are excluded. Every sample-backed model action requires confirmation of the exact sample, provider, model, endpoint route, approved fields, and example-value scope; changing that scope invalidates the confirmation and its widget state, while ordinary step navigation preserves it. The always-open governed Copilot is the first configuration surface after that confirmation and before the active step's manual controls. Effective post-transform field names are authoritative for source filters and every downstream calculation, processor, metric, and report; observed physical sample columns seed catalog validation and evolve through the declared transform order. A draft whose active-source naming transform disagrees with the current Sample contract is retained for comparison but cannot call a provider or Apply; deterministic regeneration presents the complete source naming change and dependent consumers as one dependency-closed review bundle. User-initiated model work preflights the configured provider/model/credential capability, reports a safe corrective action, and caches a successful check for the session. Generation parses, merges, and validates a candidate before review; a bounded sequence of at most two repair passes may run inside the same named operation. An unrecoverable candidate is discarded while the last valid draft remains available, with deterministic generation as the validated fallback. Review uses semantic, dependency-closed bundles in the main canvas; removals require explicit selection and exact YAML stays collapsed. Governed Copilot remains available for read-only explanation while bundles are pending but blocks mutations that could overwrite them. Applying a reviewed revision validates and writes sources, processors, metrics, dashboards, and `ai.yaml` inside one rollback boundary, preserving theme, layout, page, tile, and chat-guidance properties.
 
 Both workflows display one revision ledger: editing draft → ready for review →

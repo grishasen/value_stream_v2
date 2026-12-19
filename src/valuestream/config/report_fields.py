@@ -19,7 +19,19 @@ _TIME_FIELDS_BY_GRAIN = {
 SCALAR_STATE_TYPES = frozenset(
     {"count", "value_sum", "min", "max", "pooled_mean", "pooled_variance"}
 )
-DESCRIPTIVE_SCORES = ("Count", "Sum", "Mean", "Var", "Min", "Max", "p25", "p50", "p75", "p90", "p95")
+DESCRIPTIVE_SCORES = (
+    "Count",
+    "Sum",
+    "Mean",
+    "Var",
+    "Min",
+    "Max",
+    "p25",
+    "p50",
+    "p75",
+    "p90",
+    "p95",
+)
 _LIFECYCLE_OUTPUT_COLUMNS = (
     "customers_count",
     "unique_holdings",
@@ -89,9 +101,7 @@ def metric_output_columns(  # noqa: PLR0911
     if isinstance(metric, model.ContingencyTestMetric):
         return _dedupe([*_CONTINGENCY_OUTPUT_COLUMNS, *metric.outputs])
     if isinstance(metric, model.ProportionTestMetric):
-        return _dedupe(
-            ["Count", "Positives", "Negatives", "z_score", "z_p_val", *metric.outputs]
-        )
+        return _dedupe(["Count", "Positives", "Negatives", "z_score", "z_p_val", *metric.outputs])
     if isinstance(metric, model.CurveFromDigestsMetric):
         return [
             metric_name,
@@ -205,9 +215,7 @@ def report_field_options(catalog: model.Catalog, metric_name: str) -> list[str]:
         )
         for property_name in descriptive_properties(processor):
             fields.append(property_name)
-            fields.extend(
-                f"{property_name}_{score}" for score in (*DESCRIPTIVE_SCORES, "Median")
-            )
+            fields.extend(f"{property_name}_{score}" for score in (*DESCRIPTIVE_SCORES, "Median"))
     fields.extend(_metric_and_dependency_outputs(catalog, metric_name))
     return _dedupe(fields)
 

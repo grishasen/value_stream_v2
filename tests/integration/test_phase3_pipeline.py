@@ -207,17 +207,17 @@ def _write_data(ws: Path) -> None:
     data.mkdir()
     pl.DataFrame(
         [
-            _event("e1", "2024-01-01", "Web", "Impression", "c1", None, 0.0),
-            _event("e2", "2024-01-01", "Web", "Clicked", "c1", None, 0.0),
-            _event("e3", "2024-01-01", "Web", "Conversion", "c1", "o1", 50.0),
-            _event("e4", "2024-01-01", "Web", "Impression", "c2", None, 0.0),
-            _event("e5", "2024-01-01", "Web", "Clicked", "c2", None, 0.0),
-            _event("e6", "2024-01-02", "Web", "Impression", "c3", None, 0.0),
-            _event("e7", "2024-01-02", "Web", "Conversion", "c3", "o2", 40.0),
-            _event("e8", "2024-01-02", "Web", "Conversion", "c1", "o4", 70.0),
-            _event("e9", "2024-01-02", "Mobile", "Impression", "c4", None, 0.0),
-            _event("e10", "2024-01-02", "Mobile", "Clicked", "c4", None, 0.0),
-            _event("e11", "2024-01-02", "Mobile", "Conversion", "c4", "o3", 90.0),
+            _event("e1", "2024-01-01", "Web", "Impression", "c1", order=None, amount=0.0),
+            _event("e2", "2024-01-01", "Web", "Clicked", "c1", order=None, amount=0.0),
+            _event("e3", "2024-01-01", "Web", "Conversion", "c1", order="o1", amount=50.0),
+            _event("e4", "2024-01-01", "Web", "Impression", "c2", order=None, amount=0.0),
+            _event("e5", "2024-01-01", "Web", "Clicked", "c2", order=None, amount=0.0),
+            _event("e6", "2024-01-02", "Web", "Impression", "c3", order=None, amount=0.0),
+            _event("e7", "2024-01-02", "Web", "Conversion", "c3", order="o2", amount=40.0),
+            _event("e8", "2024-01-02", "Web", "Conversion", "c1", order="o4", amount=70.0),
+            _event("e9", "2024-01-02", "Mobile", "Impression", "c4", order=None, amount=0.0),
+            _event("e10", "2024-01-02", "Mobile", "Clicked", "c4", order=None, amount=0.0),
+            _event("e11", "2024-01-02", "Mobile", "Conversion", "c4", order="o3", amount=90.0),
         ]
     ).write_parquet(data / "events_20240101000000.parquet")
     pl.DataFrame(
@@ -240,6 +240,7 @@ def _event(
     channel: str,
     outcome: str,
     customer: str,
+    *,
     order: str | None,
     amount: float,
 ) -> dict[str, object]:

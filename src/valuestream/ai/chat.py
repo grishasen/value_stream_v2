@@ -1367,13 +1367,13 @@ def parse_chat_intent(
     ) or _grain_from_time_axis(time_axis)
     chart = _normalize_chart(
         chart_payload,
-        response,
-        grain,
-        time_axis,
-        group_by,
-        processor,
-        report_output_columns(metric_name, metric) if strict_chart else outputs,
-        (
+        response=response,
+        grain=grain,
+        time_axis=time_axis,
+        group_by=group_by,
+        processor=processor,
+        outputs=report_output_columns(metric_name, metric) if strict_chart else outputs,
+        allowed_kinds=(
             allowed_tool_chart_kinds(catalog, metric_name)
             if strict_chart
             else allowed_chart_kinds(catalog, metric_name)
@@ -1660,7 +1660,9 @@ def execute_chat_intent(
         include_quantile_suite=intent.quantiles or chart_kind == "boxplot",
         # Curve point arrays are only readable as a curve; a table or text
         # answer keeps them so the chat page's behaviour is unchanged.
-        include_curve_columns=include_curves or chart_kind in _CURVE_LIKE_KINDS or intent.chart is None,
+        include_curve_columns=include_curves
+        or chart_kind in _CURVE_LIKE_KINDS
+        or intent.chart is None,
     )
     if chart_kind == "combo" and intent.chart is not None and intent.chart.secondary_metric:
         rows = join_secondary_metric(
@@ -1918,6 +1920,7 @@ def _normalize_filters(value: object, processor: model.Processor) -> dict[str, A
 
 def _normalize_chart(
     value: Mapping[str, Any],
+    *,
     response: ResponseKind,
     grain: str,
     time_axis: str | None,
@@ -1925,7 +1928,6 @@ def _normalize_chart(
     processor: model.Processor,
     outputs: list[str],
     allowed_kinds: list[str],
-    *,
     strict: bool = False,
 ) -> ChartIntent | None:
     if response != "chart":

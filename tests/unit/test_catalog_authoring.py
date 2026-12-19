@@ -126,8 +126,10 @@ def test_revision_review_apply_and_idempotent_receipt(service: authoring.Catalog
     legacy = service.create("data/sample.csv", include_studio_prompt=True)
     assert "Processor kind dictionary" in legacy["generation_prompt"]
     for draft in (created, legacy):
-        assert "Pearson chi2_p_val" in draft["generation_prompt"]
-        assert "z_p_val for explicit Test vs Control" in draft["generation_prompt"]
+        prompt = " ".join(draft["generation_prompt"].split())
+        assert "distinguish filters from indexing" in prompt
+        assert "Pearson chi2_p_val" in prompt
+        assert "z_p_val for explicit Test vs Control" in prompt
     baseline_description = created["catalog"]["metrics"]["metrics"]["sample_Rows"]["description"]
     assert "records" in baseline_description
     assert service.validate(draft_id)["ok"]

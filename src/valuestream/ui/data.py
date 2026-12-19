@@ -56,6 +56,7 @@ def _cached_query_metric(
     workspace_path: str,
     cache_signature: str,
     metric_name: str,
+    *,
     group_by: tuple[str, ...],
     filters_json: str,
     grain: str,
@@ -138,15 +139,15 @@ def query_metric_cached(
             normalized_grain,
         ),
         metric_name,
-        tuple(group_by or []),
-        _stable_json(dict(filters or {})),
-        normalized_grain,
-        _date_cache_key(start),
-        _date_cache_key(end),
-        compare,
-        include_state_columns,
-        include_quantile_suite,
-        include_curve_columns,
+        group_by=tuple(group_by or []),
+        filters_json=_stable_json(dict(filters or {})),
+        grain=normalized_grain,
+        start=_date_cache_key(start),
+        end=_date_cache_key(end),
+        compare=compare,
+        include_state_columns=include_state_columns,
+        include_quantile_suite=include_quantile_suite,
+        include_curve_columns=include_curve_columns,
     )
 
 
@@ -198,6 +199,16 @@ def _aggregate_cache_signature(
                 total_size += stat.st_size
         signatures.append((candidate, count, latest_mtime, total_size))
     return signatures
+
+
+def freshness_grain_for_metric(metric: model.Metric | None, default_grain: str) -> str:
+    """Use daily coverage for relative set windows, regardless of tile output grain."""
+
+    if isinstance(metric, model.SetOpMetric) and any(
+        operand.time_window for operand in metric.operands
+    ):
+        return "daily"
+    return default_grain
 
 
 def cached_metric_freshness(
@@ -337,6 +348,7 @@ __all__ = [
     "cached_metric_freshness",
     "filter_capabilities_for_page",
     "filter_columns_for_tile",
+    "freshness_grain_for_metric",
     "grain_for_tile",
     "group_by_for_tile",
     "parse_filter_text",

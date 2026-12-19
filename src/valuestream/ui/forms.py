@@ -118,14 +118,15 @@ PROCESSOR_KIND_GUIDE: dict[str, ProcessorKindGuide] = {
             "shown to the same customer in a fixed trailing time window."
         ),
         purposes=(
-            "Use for contact-policy fatigue curves: after how many impressions an action's "
-            "engagement falls far enough to stop showing it, overall and by rank inside a "
-            "scope such as channel and placement."
+            "Compare absolute engagement across all customers by impression number. "
+            "For fatigue or frequency caps, include PriorPositive in Group By and filter "
+            "to false to isolate impressions before the first response in the window. "
+            "Check impression counts and compare each channel and placement separately."
         ),
         example_kpis=(
-            "Engagement Rate by Number of Impressions",
+            "Overall engagement rate by impression frequency",
             "Engagement Rate of Rank 1 and Rank 2 inside a Placement",
-            "Engagement Rate before and after a First Response",
+            "First-response engagement decay by impression frequency",
         ),
     ),
     "numeric_distribution": ProcessorKindGuide(

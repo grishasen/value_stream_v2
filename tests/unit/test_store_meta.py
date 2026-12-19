@@ -151,8 +151,8 @@ class TestIdempotent:
         init_meta_dbs(ws)
 
         with duckdb.connect(str(meta_dir(ws) / "pipeline_runs.duckdb"), read_only=True) as conn:
-            count = conn.execute("SELECT COUNT(*) FROM pipeline_runs").fetchone()[0]
-        assert count == 1
+            count = conn.execute("SELECT COUNT(*) FROM pipeline_runs").fetchone()
+        assert count == (1,)
 
     def test_returns_same_paths_on_re_run(self, tmp_path: Path) -> None:
         ws = tmp_path / "ws"

@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import logging
+import sys
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from streamlit.testing.v1 import AppTest
+from streamlit.runtime.forward_msg_queue import ForwardMsgQueue
+from streamlit.testing.v1 import AppTest, local_script_runner
 
+from tests.ui_fixtures import stub_context
 from valuestream.ui import shell
-from valuestream.ui.pages import build as build_page
+from valuestream.ui.views import build as build_page
+from valuestream.utils import logger as log_utils
 
 
 def test_navigation_sections_group_pages_in_declared_order() -> None:
@@ -98,7 +103,7 @@ def test_navigation_flag_hides_build_landing_page(monkeypatch) -> None:
 
 
 def test_workspace_identity_label_includes_catalog_name_and_directory() -> None:
-    context = SimpleNamespace(
+    context = stub_context(
         workspace=Path("/srv/value-stream/test_config_editor"),
         catalog=SimpleNamespace(pipelines=SimpleNamespace(workspace="fat")),
     )
@@ -108,11 +113,10 @@ def test_workspace_identity_label_includes_catalog_name_and_directory() -> None:
 
 def test_build_landing_starts_both_authoring_paths_in_the_main_canvas() -> None:
     def app() -> None:
-        from types import SimpleNamespace  # noqa: PLC0415 - isolated AppTest source
+        from tests.ui_fixtures import stub_context  # noqa: PLC0415 - isolated AppTest source
+        from valuestream.ui.views import build  # noqa: PLC0415 - isolated AppTest source
 
-        from valuestream.ui.pages import build  # noqa: PLC0415 - isolated AppTest source
-
-        build.render(SimpleNamespace())
+        build.render(stub_context())
 
     rendered = AppTest.from_function(app).run()
 
@@ -134,11 +138,10 @@ def test_build_sample_choice_enters_studio_before_sample_without_new_journey(
     monkeypatch.setattr(build_page.ai_config_studio, "render", lambda _ctx: None)
 
     def app() -> None:
-        from types import SimpleNamespace  # noqa: PLC0415 - isolated AppTest source
+        from tests.ui_fixtures import stub_context  # noqa: PLC0415 - isolated AppTest source
+        from valuestream.ui.views import build  # noqa: PLC0415 - isolated AppTest source
 
-        from valuestream.ui.pages import build  # noqa: PLC0415 - isolated AppTest source
-
-        build.render(SimpleNamespace())
+        build.render(stub_context())
 
     rendered = AppTest.from_function(app).run()
     journey = rendered.session_state["vs_authoring_journey_id"]
@@ -154,3 +157,49 @@ def test_build_sample_choice_enters_studio_before_sample_without_new_journey(
     sample_chosen = caplog.text.index("workflow=ai_studio event=sample_chosen")
     assert studio_entered < sample_chosen
     assert "event=abandoned" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("route", "query", "heading"),
+    [
+        ("configuration_builder", {"builder_step": "first-report"}, "Connect data"),
+        ("reports", {}, "Reports"),
+        ("missing-page", {}, None),
+    ],
+)
+def test_direct_link_before_first_navigation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    route: str,
+    query: dict[str, str],
+    heading: str | None,
+) -> None:
+    """Only an unknown bookmark should produce a page-not-found dialog on cold start."""
+    entry = Path(shell.__file__).with_name("app.py")
+    monkeypatch.setattr(sys, "argv", [str(entry), "--workspace", str(tmp_path)])
+    monkeypatch.setattr(log_utils, "configure", lambda **kwargs: None)
+
+    # AppTest normally opens the default page and switches by hash afterwards.
+    # A browser opening a bookmark sends a page name before it knows any hashes.
+    monkeypatch.setattr(
+        local_script_runner, "RerunData", partial(local_script_runner.RerunData, page_name=route)
+    )
+    messages = []
+    enqueue = ForwardMsgQueue.enqueue
+
+    def capture(queue, msg):
+        messages.append(msg.WhichOneof("type"))
+        return enqueue(queue, msg)
+
+    # Page-not-found is a protocol message, invisible in the rendered element tree.
+    monkeypatch.setattr(ForwardMsgQueue, "enqueue", capture)
+    app = AppTest.from_file(str(entry), default_timeout=15)
+    app.query_params.update(query)
+    app.run()
+
+    assert not app.exception
+    if heading is None:
+        assert "page_not_found" in messages
+        return
+    assert "page_not_found" not in messages
+    assert heading in [item.value for item in [*app.title, *app.subheader]]

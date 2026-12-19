@@ -111,6 +111,7 @@ def test_line_tile_accepts_dual_style_dimensions_only_for_lines() -> None:
         }
     )
 
+    assert isinstance(tile, model.LineTile)
     assert tile.line_dash == "CustomerType"
     assert tile.symbol == "CustomerType"
     with pytest.raises(ValidationError, match="line_dash"):
@@ -139,6 +140,7 @@ def test_combo_tile_accepts_shared_axis_line_pair() -> None:
         }
     )
 
+    assert isinstance(tile, model.ComboTile)
     assert tile.primary_mark == "line"
     assert tile.shared_y_axis is True
 
@@ -228,10 +230,13 @@ def test_processor_write_automatically_persists_digest_metrics(tmp_path: Path) -
         "scores_metric_score_distribution": "Score_tdigest",
         "scores_metric_priority_distribution": "Priority_kll",
     }
-    assert builder.write_processor_definition(
-        tmp_path,
-        catalog.processors.processors[0].model_dump(mode="json", exclude_none=True),
-    ) == []
+    assert (
+        builder.write_processor_definition(
+            tmp_path,
+            catalog.processors.processors[0].model_dump(mode="json", exclude_none=True),
+        )
+        == []
+    )
 
 
 @pytest.mark.unit
@@ -243,9 +248,7 @@ def test_state_contract_never_infers_selectors_or_companions_from_names() -> Non
             {"type": "count", "source_column": "CustomerID", "outcome": "positive"}
         )
     with pytest.raises(ValidationError):
-        _STATE_ADAPTER.validate_python(
-            {"type": "pooled_variance", "source_column": "Score"}
-        )
+        _STATE_ADAPTER.validate_python({"type": "pooled_variance", "source_column": "Score"})
 
     state = _STATE_ADAPTER.validate_python(
         {"type": "count", "source_column": "CustomerID", "distinct": True}
@@ -294,9 +297,7 @@ def test_recipe_proposed_states_validate_through_discriminated_union() -> None:
         }
     )
     recipe = next(
-        item
-        for item in load_builtin_kpi_recipes().recipes
-        if item.id == "audience.unique_entities"
+        item for item in load_builtin_kpi_recipes().recipes if item.id == "audience.unique_entities"
     )
     proposed = next(
         option
@@ -399,11 +400,14 @@ def test_metric_owned_chart_controls_select_only_the_metric_output() -> None:
         "z_score",
         "z_p_val",
     ]
-    assert builder.default_tile_fields(
-        catalog,
-        "ExperimentProportionTest",
-        "bar",
-    )["metric_output"] == "Count"
+    assert (
+        builder.default_tile_fields(
+            catalog,
+            "ExperimentProportionTest",
+            "bar",
+        )["metric_output"]
+        == "Count"
+    )
 
 
 @pytest.mark.unit

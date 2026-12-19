@@ -36,6 +36,7 @@ from valuestream.ui.data import (
     query_tile,
     tile_to_dict,
 )
+from valuestream.ui.data import freshness_grain_for_metric as _freshness_grain_for_metric
 from valuestream.ui.freshness import freshness_label
 from valuestream.ui.instrumentation import (
     AuthoringEvent,
@@ -165,6 +166,8 @@ def render(ctx: ValueStreamContext) -> None:
             once=True,
         )
 
+    if st.query_params.get("from") == "builder":
+        _apply_builder_report_target(ctx)
     dashboard = _selected_dashboard(ctx)
     page = _selected_page(dashboard)
     freshnesses = _page_freshnesses(ctx, page)
@@ -303,6 +306,26 @@ def _report_toolbar(
         if notice:
             st.caption(notice)
     return dashboard, page, filters, start, end, view_mode, bool(advanced_mode)
+
+
+def _apply_builder_report_target(ctx: ValueStreamContext) -> None:
+    """Use a valid Builder deep link once, then leave the sidebar in control."""
+    dashboard_id = st.query_params.get("dashboard")
+    page_id = st.query_params.get("page")
+    if not dashboard_id or not page_id:
+        return
+    target = (str(ctx.workspace), dashboard_id, page_id)
+    if st.session_state.get("reports_builder_target") == target:
+        return
+    for dashboard in ctx.catalog.dashboards.dashboards:
+        if dashboard.id != dashboard_id:
+            continue
+        for page in dashboard.pages:
+            if page.id == page_id:
+                st.session_state["reports_dashboard"] = dashboard
+                st.session_state[f"reports_page_{dashboard.id}"] = page
+                st.session_state["reports_builder_target"] = target
+                return
 
 
 def _selected_dashboard(ctx: ValueStreamContext) -> Any:
@@ -752,16 +775,6 @@ def _page_freshnesses(ctx: ValueStreamContext, page: Any) -> list[Any]:
     return out
 
 
-def _freshness_grain_for_metric(metric: model.Metric | None, default_grain: str) -> str:
-    """Use daily coverage for relative set windows, regardless of tile output grain."""
-
-    if isinstance(metric, model.SetOpMetric) and any(
-        operand.time_window for operand in metric.operands
-    ):
-        return "daily"
-    return default_grain
-
-
 def _latest_page_data_coverage(freshnesses: Iterable[Any]) -> tuple[dt.date | None, str | None]:
     """Return the latest date for which every materialized page metric has coverage."""
 
@@ -910,10 +923,7 @@ def _kpi_strip(
                     delta=(
                         _format_metric_value(
                             bundle.delta,
-                            str(
-                                tile_dict.get("value_format")
-                                or ""
-                            ),
+                            str(tile_dict.get("value_format") or ""),
                         )
                         if bundle.delta is not None
                         else None
@@ -962,7 +972,12 @@ def _kpi_bundle(
 
     applied, _ = partition_filters_for_tile(ctx.catalog, tile, filters)
     return kpi_bundle(
-        ctx.workspace, ctx.catalog, tile, filters=applied, start=start, end=end,
+        ctx.workspace,
+        ctx.catalog,
+        tile,
+        filters=applied,
+        start=start,
+        end=end,
         query_fn=lambda workspace, metric, **options: query_metric_cached(
             workspace, ctx.catalog, metric, **options
         ),
@@ -1009,7 +1024,7 @@ def _tile_grid(
         tile = normal_tiles[idx]
         layout_mode = _tile_layout_mode(dashboard.id, page.id, tile, advanced_mode)
         if layout_mode == TILE_LAYOUT_COMPACT:
-            compact_tiles = []
+            compact_tiles: list[model.Tile] = []
             while idx < len(normal_tiles) and len(compact_tiles) < 3:
                 candidate = normal_tiles[idx]
                 if (
@@ -1154,9 +1169,7 @@ def _is_full_width_tile(tile: Any) -> bool:
         return True
     if _has_grouped_gauge_tile(tile):
         return True
-    if chart == "line" and any(
-        tile_dict.get(field) for field in ("color", "line_dash", "symbol")
-    ):
+    if chart == "line" and any(tile_dict.get(field) for field in ("color", "line_dash", "symbol")):
         return True
     return bool(tile_dict.get("facet_row") or tile_dict.get("facet_col"))
 
@@ -1166,9 +1179,7 @@ def _has_grouped_gauge_tile(tile: Any) -> bool:
     if str(tile_dict.get("chart", "")).casefold() != "gauge":
         return False
     return bool(
-        tile_dict.get("group_by")
-        or tile_dict.get("facet_row")
-        or tile_dict.get("facet_col")
+        tile_dict.get("group_by") or tile_dict.get("facet_row") or tile_dict.get("facet_col")
     )
 
 
@@ -1285,12 +1296,12 @@ def _tile_card(
                 tile_inspect, expanded, show_data = _tile_header(
                     dashboard,
                     page,
-                    configured_tile,
-                    tile_dict,
-                    grain,
-                    fresh,
-                    rows,
-                    figure,
+                    configured_tile=configured_tile,
+                    tile_dict=tile_dict,
+                    grain=grain,
+                    fresh=fresh,
+                    rows=rows,
+                    figure=figure,
                     inspect_mode=inspect_mode,
                     download_rows=table_data[0] if table_data is not None else rows,
                 )
@@ -1304,7 +1315,7 @@ def _tile_card(
                     *table_data,
                     key=f"reports_table_{dashboard.id}_{page.id}_{configured_tile['id']}",
                 )
-            else:
+            elif figure is not None:
                 chart_height = _report_chart_height(
                     figure,
                     layout_mode=TILE_LAYOUT_EXPANDED if expanded else layout_mode,
@@ -1381,12 +1392,12 @@ def _render_empty_tile_result(
         tile_inspect, _, _ = _tile_header(
             dashboard,
             page,
-            configured_tile,
-            tile_dict,
-            grain,
-            fresh,
-            rows,
-            None,
+            configured_tile=configured_tile,
+            tile_dict=tile_dict,
+            grain=grain,
+            fresh=fresh,
+            rows=rows,
+            figure=None,
             inspect_mode=inspect_mode,
         )
     _render_empty_tile_recovery(
@@ -1466,13 +1477,13 @@ def _render_empty_tile_recovery(
 def _tile_header(
     dashboard: Any,
     page: Any,
+    *,
     configured_tile: Mapping[str, Any],
     tile_dict: Mapping[str, Any],
     grain: str,
     fresh: Any,
     rows: pl.DataFrame,
     figure: Any | None,
-    *,
     inspect_mode: bool,
     download_rows: pl.DataFrame | None = None,
 ) -> tuple[bool, bool, bool]:
@@ -1804,11 +1815,11 @@ def _advanced_field_controls(
                 options = _advanced_field_options(
                     ctx.catalog,
                     metric_name,
-                    str(chart_kind),
-                    field_name,
-                    seed,
-                    selected_fields,
-                    field_options,
+                    chart_kind=str(chart_kind),
+                    field_name=field_name,
+                    seed=seed,
+                    selected_fields=selected_fields,
+                    field_options=field_options,
                 )
                 selected_fields[field_name] = _advanced_field_widget(
                     field_name,
@@ -2084,6 +2095,7 @@ def _metric_output_field_label(chart_kind: str) -> str:
 def _advanced_field_options(  # noqa: PLR0911
     catalog: model.Catalog,
     metric_name: str,
+    *,
     chart_kind: str,
     field_name: str,
     seed: Mapping[str, Any],
@@ -2322,9 +2334,7 @@ def _layout_fallback_height(layout_mode: str) -> int:
 
 def _percent_column_config(tile_dict: dict[str, Any], rows: pl.DataFrame) -> dict[str, Any] | None:
     """Return percent formatting for value columns when the tile asks for it."""
-    if (
-        str(tile_dict.get("value_format", "")).casefold() != "percent"
-    ):
+    if str(tile_dict.get("value_format", "")).casefold() != "percent":
         return None
     value_columns = _tile_value_columns(tile_dict, rows)
     if not value_columns:

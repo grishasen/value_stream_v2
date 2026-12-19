@@ -131,9 +131,7 @@ def _recent_runs(workspace_path: str | Path, *, limit: int) -> list[dict[str, An
     frame = recent_runs(workspace_path, limit=limit)
     if frame.is_empty():
         return []
-    return [
-        {key: _jsonable(value) for key, value in row.items()} for row in frame.to_dicts()
-    ]
+    return [{key: _jsonable(value) for key, value in row.items()} for row in frame.to_dicts()]
 
 
 def _jsonable(value: Any) -> Any:
@@ -158,9 +156,7 @@ def _summary(counts: dict[str, int], *, unfinished_runs: int) -> str:
             "source is backfilled"
         )
     if unfinished_runs:
-        parts.append(
-            f"{unfinished_runs} run(s) have no finish time, so freshness reads as running"
-        )
+        parts.append(f"{unfinished_runs} run(s) have no finish time, so freshness reads as running")
     return "; ".join(parts)
 
 

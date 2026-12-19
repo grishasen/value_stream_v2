@@ -15,7 +15,7 @@ import json
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Protocol, cast
+from typing import Any, Protocol
 
 import yaml
 
@@ -413,13 +413,26 @@ class CopilotRun:
 class RecipeInstallRequestLike(Protocol):
     """Minimal recipe request contract shared with the Streamlit recipe browser."""
 
-    metric_id: str
-    metric_def: dict[str, Any]
-    processor_id: str
-    state_additions: dict[str, dict[str, Any]] | None
-    processor_def: dict[str, Any] | None
-    report_target: Any
-    tile_def: dict[str, Any] | None
+    @property
+    def metric_id(self) -> str: ...
+
+    @property
+    def metric_def(self) -> dict[str, Any]: ...
+
+    @property
+    def processor_id(self) -> str: ...
+
+    @property
+    def state_additions(self) -> dict[str, dict[str, Any]] | None: ...
+
+    @property
+    def processor_def(self) -> dict[str, Any] | None: ...
+
+    @property
+    def report_target(self) -> Any: ...
+
+    @property
+    def tile_def(self) -> dict[str, Any] | None: ...
 
 
 def apply_draft_operations(
@@ -531,15 +544,10 @@ def _remap_processor_fields(  # noqa: PLR0912
         "as_of_property",
     ):
         _remap_scalar_key(updated, key, mapping)
-    for section, keys in (
-        ("time", ("property",)),
-        ("outcome", ("column",)),
-        ("entities", ("subject",)),
-    ):
+    for section, key in (("time", "property"), ("outcome", "column"), ("entities", "subject")):
         nested = updated.get(section)
         if isinstance(nested, dict):
-            for key in keys:
-                _remap_scalar_key(nested, key, mapping)
+            _remap_scalar_key(nested, key, mapping)
     keys = updated.get("keys")
     if isinstance(keys, dict):
         updated["keys"] = {key: _mapped_field(value, mapping) for key, value in keys.items()}
@@ -1172,10 +1180,7 @@ def _validated_source_filter(expression: dict[str, Any]) -> dict[str, Any]:
     if _expression_contains_key(expression, "polars"):
         raise ValueError("Copilot source filters require the closed expression AST, not Polars")
     transform = model.FilterTransform.model_validate({"kind": "filter", "expression": expression})
-    return cast(
-        dict[str, Any],
-        transform.model_dump(mode="json", by_alias=True, exclude_none=True),
-    )
+    return transform.model_dump(mode="json", by_alias=True, exclude_none=True)
 
 
 def _replace_source_filter_transforms(
@@ -1261,7 +1266,7 @@ def _expression_field_references(value: Any) -> set[str]:
             fields.update(_expression_field_references(item))
         return fields
     if isinstance(value, list):
-        fields: set[str] = set()
+        fields = set()
         for item in value:
             fields.update(_expression_field_references(item))
         return fields
@@ -2555,10 +2560,7 @@ def _validated_calculated_transform(field_name: str, expression: dict[str, Any])
     transform = model.DeriveColumn.model_validate(
         {"kind": "derive_column", "output": field_name, "expression": expression}
     )
-    return cast(
-        dict[str, Any],
-        transform.model_dump(mode="json", by_alias=True, exclude_none=True),
-    )
+    return transform.model_dump(mode="json", by_alias=True, exclude_none=True)
 
 
 def _set_calculated_transform(
@@ -2625,10 +2627,7 @@ def _rename_tile_metric_references(draft: dict[str, Any], old_name: str, new_nam
 
 
 def _processor_definition(processor: model.Processor) -> dict[str, Any]:
-    data = cast(
-        dict[str, Any],
-        processor.model_dump(mode="json", by_alias=True, exclude_none=True),
-    )
+    data = processor.model_dump(mode="json", by_alias=True, exclude_none=True)
     if not processor.states:
         data.pop("states", None)
     return data
@@ -3074,11 +3073,11 @@ def _dependency_closed_patch_keys(
         base,
         proposed,
         patches,
-        source_patches,
-        processor_patches,
-        metric_patches,
-        tile_patches,
-        connect,
+        source_patches=source_patches,
+        processor_patches=processor_patches,
+        metric_patches=metric_patches,
+        tile_patches=tile_patches,
+        connect=connect,
     )
     _connect_processor_metric_tile_dependencies(
         processor_patches,
@@ -3105,6 +3104,7 @@ def _connect_source_naming_dependencies(
     base: dict[str, Any],
     proposed: dict[str, Any],
     patches: list[DraftPatch],
+    *,
     source_patches: list[DraftPatch],
     processor_patches: list[DraftPatch],
     metric_patches: list[DraftPatch],
@@ -3662,11 +3662,8 @@ def _set_source_filters_patch_value(draft: dict[str, Any], source_id: str, value
     if not isinstance(value, list):
         raise ValueError(f"Invalid source filter patch for '{source_id}'")
     filters = [
-        cast(
-            dict[str, Any],
-            model.FilterTransform.model_validate(item).model_dump(
-                mode="json", by_alias=True, exclude_none=True
-            ),
+        model.FilterTransform.model_validate(item).model_dump(
+            mode="json", by_alias=True, exclude_none=True
         )
         for item in value
     ]

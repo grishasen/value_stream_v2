@@ -232,11 +232,11 @@ def test_chunk_aggregate_uses_explicit_tdigest_source_columns() -> None:
         model.ScoreDistributionProcessor.model_validate(
             {
                 "id": "scores",
-                    "source": "ih",
-                    "kind": "score_distribution",
-                    "group_by": ["Channel"],
-                    "time": {"property": "OutcomeTime", "grain": "daily"},
-                    "score_properties": [{"column": "TransformedScore", "role": "primary"}],
+                "source": "ih",
+                "kind": "score_distribution",
+                "group_by": ["Channel"],
+                "time": {"property": "OutcomeTime", "grain": "daily"},
+                "score_properties": [{"column": "TransformedScore", "role": "primary"}],
                 "outcome": {
                     "column": "Outcome",
                     "positive_values": ["Clicked"],
@@ -245,16 +245,16 @@ def test_chunk_aggregate_uses_explicit_tdigest_source_columns() -> None:
                 "states": {
                     "Count": {"type": "count"},
                     "custom_positives": {
-                            "type": "tdigest",
-                            "source_column": "TransformedScore",
-                            "score_property": "TransformedScore",
-                            "outcome": "positive",
+                        "type": "tdigest",
+                        "source_column": "TransformedScore",
+                        "score_property": "TransformedScore",
+                        "outcome": "positive",
                     },
                     "custom_negatives": {
-                            "type": "tdigest",
-                            "source_column": "TransformedScore",
-                            "score_property": "TransformedScore",
-                            "outcome": "negative",
+                        "type": "tdigest",
+                        "source_column": "TransformedScore",
+                        "score_property": "TransformedScore",
+                        "outcome": "negative",
                     },
                 },
             }

@@ -21,6 +21,16 @@ def render(ctx: ValueStreamContext) -> None:
         status_label="Catalog OK" if ctx.validation.ok else "Needs attention",
     )
 
+    if not _dashboard_inventory(ctx)[1]:
+        with st.container(border=True):
+            st.subheader("Your first report")
+            st.write("Connect data, choose a question, review the card, then run the calculation.")
+            st.link_button(
+                "Create first report",
+                "/configuration_builder?builder_step=first-report",
+                type="primary",
+                icon=":material/add_chart:",
+            )
     _render_kpi_cards(_dashboard_kpis(ctx))
 
     activity_col, health_col = st.columns([0.62, 0.38], gap="large")

@@ -10,7 +10,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from valuestream.ui import builder
-from valuestream.ui.pages import data_load
+from valuestream.ui.views import data_load
 
 
 @pytest.mark.unit
@@ -18,10 +18,11 @@ def test_render_without_sources_shows_actionable_empty_state() -> None:
     def app() -> None:
         from types import SimpleNamespace  # noqa: PLC0415 - isolated AppTest source
 
-        from valuestream.ui.pages import data_load  # noqa: PLC0415 - isolated AppTest source
+        from tests.ui_fixtures import stub_context  # noqa: PLC0415 - isolated AppTest source
+        from valuestream.ui.views import data_load  # noqa: PLC0415 - isolated AppTest source
 
         data_load.render(
-            SimpleNamespace(
+            stub_context(
                 validation=SimpleNamespace(ok=True, issues=[]),
                 catalog=SimpleNamespace(pipelines=SimpleNamespace(sources=[])),
             )
@@ -35,9 +36,7 @@ def test_render_without_sources_shows_actionable_empty_state() -> None:
         "Configuration Builder before loading or rebuilding data."
     ]
     add_source = next(
-        item
-        for item in rendered.get("link_button")
-        if item.label == "Add source in Configuration Builder"
+        item for item in rendered.link_button if item.label == "Add source in Configuration Builder"
     )
     assert add_source.url == "/configuration_builder?builder_step=sources"
     assert not rendered.get("tab")
@@ -96,7 +95,7 @@ def test_blocked_new_workspace_can_load_sample_and_revalidate(tmp_path: Path) ->
 
     def app(workspace: str) -> None:
         from valuestream.ui.context import load_context  # noqa: PLC0415
-        from valuestream.ui.pages import data_load  # noqa: PLC0415
+        from valuestream.ui.views import data_load  # noqa: PLC0415
 
         data_load.render(load_context(workspace))
 
@@ -175,7 +174,7 @@ def test_failed_run_is_rendered_as_error_with_expanded_chunk_details() -> None:
     def app() -> None:
         from types import SimpleNamespace  # noqa: PLC0415 - isolated AppTest source
 
-        from valuestream.ui.pages import data_load  # noqa: PLC0415 - isolated AppTest source
+        from valuestream.ui.views import data_load  # noqa: PLC0415 - isolated AppTest source
 
         error = "processor input columns are missing: p: MktType, MktValue"
         result = SimpleNamespace(

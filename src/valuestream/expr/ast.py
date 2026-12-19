@@ -16,7 +16,7 @@ Recursive references in atoms' ``Scalar`` and across node types use
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal, TypeAlias
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -38,8 +38,11 @@ from pydantic import (
 # blowing the schema generator, so we type the surface as one level of
 # list-nesting (which covers every real-world use) and enforce the full
 # recursive grammar in ``_check_scalar`` at validate time.
-ScalarLeaf: TypeAlias = int | float | str | bool | None
-ScalarValue: TypeAlias = ScalarLeaf | list[Any]
+#
+# Keep these aliases and Expr inline. PEP 695 named aliases make Pydantic
+# emit additional $defs and change the published catalog JSON schemas.
+ScalarLeaf = int | float | str | bool | None
+ScalarValue = ScalarLeaf | list[Any]
 
 
 def _check_scalar(value: Any) -> None:
@@ -478,7 +481,7 @@ _MODEL_TO_TAG: dict[type[_Node], str] = {}
 
 # The single ``Expr`` type — every value flowing through parser / validator /
 # translator is one of these.
-Expr: TypeAlias = Annotated[
+Expr = Annotated[
     Annotated[Col, Tag("col")]
     | Annotated[Lit, Tag("lit")]
     | Annotated[Param, Tag("param")]

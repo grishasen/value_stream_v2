@@ -7,6 +7,7 @@ import logging
 import re
 from collections import deque
 from pathlib import Path
+from typing import Literal
 
 import duckdb
 import polars as pl
@@ -19,7 +20,13 @@ import valuestream.query.executor as query_executor
 from valuestream.ai import sql_tool
 from valuestream.cli import main
 from valuestream.config.loader import load
-from valuestream.engine import CleanRebuildError, clean_rebuild, run_source, run_workspace
+from valuestream.engine import (
+    ChunkProgress,
+    CleanRebuildError,
+    clean_rebuild,
+    run_source,
+    run_workspace,
+)
 from valuestream.query import AggregateNotReadyError, query_metric, query_metric_result
 from valuestream.sdk import Workspace
 from valuestream.store.duckdb_export import metric_export_db_path
@@ -103,7 +110,7 @@ metrics:
     )
 
 
-def _write_data(ws: Path, filename: str, rows: list[dict[str, object]]) -> None:
+def _write_data(ws: Path, filename: str, rows: list[dict[str, object]] | dict[str, object]) -> None:
     data_dir = ws / "data"
     data_dir.mkdir(exist_ok=True)
     pl.DataFrame(rows).write_parquet(data_dir / filename)
@@ -115,18 +122,18 @@ def _seed_workspace(ws: Path) -> None:
         ws,
         "ih_20240101000000.parquet",
         [
-            _row("2024-01-01", "Web", "Cards", "c1", "Impression", "i1"),
-            _row("2024-01-01", "Web", "Cards", "c1", "Clicked", "i2"),
-            _row("2024-01-01", "Mobile", "Loans", "c2", "Impression", "i3"),
+            _row("2024-01-01", "Web", "Cards", "c1", "Impression", interaction="i1"),
+            _row("2024-01-01", "Web", "Cards", "c1", "Clicked", interaction="i2"),
+            _row("2024-01-01", "Mobile", "Loans", "c2", "Impression", interaction="i3"),
         ],
     )
     _write_data(
         ws,
         "ih_20240102000000.parquet",
         [
-            _row("2024-01-02", "Web", "Cards", "c3", "Clicked", "i4"),
-            _row("2024-01-02", "Web", "Cards", "c4", "Clicked", "i5"),
-            _row("2024-01-02", "Web", "Cards", "c4", "Impression", "i6"),
+            _row("2024-01-02", "Web", "Cards", "c3", "Clicked", interaction="i4"),
+            _row("2024-01-02", "Web", "Cards", "c4", "Clicked", interaction="i5"),
+            _row("2024-01-02", "Web", "Cards", "c4", "Impression", interaction="i6"),
         ],
     )
 
@@ -171,6 +178,7 @@ def _row(
     group: str,
     customer: str,
     outcome: str,
+    *,
     interaction: str,
 ) -> dict[str, object]:
     return {
@@ -359,7 +367,7 @@ def test_governed_sql_queries_aggregate_views_and_masks_sketches(tmp_path: Path)
 @pytest.mark.integration
 def test_run_source_reports_chunk_progress_with_name_and_order(tmp_path: Path) -> None:
     _seed_workspace(tmp_path)
-    events = []
+    events: list[ChunkProgress] = []
 
     result = run_source(tmp_path, "ih", progress_callback=events.append)
 
@@ -373,7 +381,7 @@ def test_run_source_reports_chunk_progress_with_name_and_order(tmp_path: Path) -
     assert all(event.chunk_name == event.chunk_id for event in events)
     assert all(event.files for event in events)
 
-    skipped_events = []
+    skipped_events: list[ChunkProgress] = []
     skipped = run_source(tmp_path, "ih", progress_callback=skipped_events.append)
 
     assert skipped.chunks_skipped == 2
@@ -540,7 +548,7 @@ def test_variant_and_contingency_metrics_emit_complete_outputs(tmp_path: Path) -
     )
     rows = [
         {
-            **_row("2024-01-01", "Web", "Cards", f"c{i}", outcome, f"i{i}"),
+            **_row("2024-01-01", "Web", "Cards", f"c{i}", outcome, interaction=f"i{i}"),
             "ModelControlGroup": role,
         }
         for i, (role, outcome) in enumerate(
@@ -583,16 +591,16 @@ def test_time_range_applies_when_query_falls_back_to_coarser_grain(
         tmp_path,
         "ih_20240101000000.parquet",
         [
-            _row("2024-01-10", "Web", "Cards", "c1", "Impression", "i1"),
-            _row("2024-01-11", "Web", "Cards", "c2", "Impression", "i2"),
+            _row("2024-01-10", "Web", "Cards", "c1", "Impression", interaction="i1"),
+            _row("2024-01-11", "Web", "Cards", "c2", "Impression", interaction="i2"),
         ],
     )
     _write_data(
         tmp_path,
         "ih_20240201000000.parquet",
         [
-            _row("2024-02-10", "Web", "Cards", "c3", "Clicked", "i3"),
-            _row("2024-02-11", "Web", "Cards", "c4", "Impression", "i4"),
+            _row("2024-02-10", "Web", "Cards", "c3", "Clicked", interaction="i3"),
+            _row("2024-02-11", "Web", "Cards", "c4", "Impression", interaction="i4"),
         ],
     )
 
@@ -808,8 +816,8 @@ def test_failed_chunk_writes_are_not_visible_to_metric_queries(tmp_path: Path) -
         tmp_path,
         "ih_20240101000000.parquet",
         [
-            _row("2024-01-01", "Web", "Cards", "c1", "Clicked", "i1"),
-            _row("2024-01-01", "Web", "Cards", "c2", "Impression", "i2"),
+            _row("2024-01-01", "Web", "Cards", "c1", "Clicked", interaction="i1"),
+            _row("2024-01-01", "Web", "Cards", "c2", "Impression", interaction="i2"),
         ],
     )
 
@@ -893,7 +901,7 @@ def test_run_records_config_history_and_file_lineage(tmp_path: Path) -> None:
     _write_data(
         tmp_path,
         "ih_20240101000000.parquet",
-        [_row("2024-01-01", "Web", "Cards", "c1", "Clicked", "i1")],
+        [_row("2024-01-01", "Web", "Cards", "c1", "Clicked", interaction="i1")],
     )
 
     result = run_source(tmp_path, "ih")
@@ -953,8 +961,8 @@ def test_ledger_records_input_rows_before_source_filters(tmp_path: Path) -> None
         tmp_path,
         "ih_20240101000000.parquet",
         [
-            _row("2024-01-01", "Web", "Cards", "c1", "Clicked", "i1"),
-            _row("2024-01-01", "Mobile", "Loans", "c2", "Impression", "i2"),
+            _row("2024-01-01", "Web", "Cards", "c1", "Clicked", interaction="i1"),
+            _row("2024-01-01", "Mobile", "Loans", "c2", "Impression", interaction="i2"),
         ],
     )
 
@@ -982,10 +990,12 @@ def test_streaming_lazy_path_keeps_udf_processors_in_one_batched_collect(
     collect_calls: list[tuple[int, str]] = []
 
     def observed_collect_all(
-        lazy_frames: list[pl.LazyFrame], **kwargs: object
+        lazy_frames: list[pl.LazyFrame],
+        *,
+        engine: Literal["auto", "streaming", "in-memory", "gpu"] = "auto",
     ) -> list[pl.DataFrame]:
-        collect_calls.append((len(lazy_frames), str(kwargs.get("engine", "auto"))))
-        return original_collect_all(lazy_frames, **kwargs)  # type: ignore[arg-type]
+        collect_calls.append((len(lazy_frames), engine))
+        return original_collect_all(lazy_frames, engine=engine)
 
     def unexpected_sequential_fallback(*_args: object, **_kwargs: object) -> list[Path]:
         raise AssertionError("streaming hybrid plan must not fall back to per-processor scans")
@@ -1026,10 +1036,12 @@ def test_run_source_can_materialize_transforms_before_processor_fanout(
     collect_calls: list[tuple[int, str]] = []
 
     def observed_collect_all(
-        lazy_frames: list[pl.LazyFrame], **kwargs: object
+        lazy_frames: list[pl.LazyFrame],
+        *,
+        engine: Literal["auto", "streaming", "in-memory", "gpu"] = "auto",
     ) -> list[pl.DataFrame]:
-        collect_calls.append((len(lazy_frames), str(kwargs.get("engine", "auto"))))
-        return original_collect_all(lazy_frames, **kwargs)  # type: ignore[arg-type]
+        collect_calls.append((len(lazy_frames), engine))
+        return original_collect_all(lazy_frames, engine=engine)
 
     monkeypatch.setattr(runner_module.pl, "collect_all", observed_collect_all)
 
@@ -1155,13 +1167,13 @@ def test_rerun_skips_done_chunks_and_new_file_processes_once(tmp_path: Path) -> 
     _write_data(
         tmp_path,
         "ih_20240103000000.parquet",
-        [_row("2024-01-03", "Web", "Cards", "c5", "Clicked", "i7")],
+        [_row("2024-01-03", "Web", "Cards", "c5", "Clicked", interaction="i7")],
     )
     third = run_source(tmp_path, "ih")
     _write_data(
         tmp_path,
         "ih_20240101000000.parquet",
-        [_row("2024-01-01", "Web", "Cards", "c9", "Clicked", "i9")],
+        [_row("2024-01-01", "Web", "Cards", "c9", "Clicked", interaction="i9")],
     )
     fourth = run_source(tmp_path, "ih")
 
@@ -1227,7 +1239,7 @@ def test_chunk_ok_is_not_committed_when_chunk_ledger_insert_fails_after_lineage(
     _write_data(
         tmp_path,
         "ih_20240101000000.parquet",
-        [_row("2024-01-01", "Web", "Cards", "c1", "Clicked", "i1")],
+        [_row("2024-01-01", "Web", "Cards", "c1", "Clicked", interaction="i1")],
     )
 
     def unavailable(*args: object, **kwargs: object) -> None:
@@ -1316,7 +1328,7 @@ def test_stale_recovery_batches_deep_verification_by_processor_and_grain(
     monkeypatch.setattr(runner_module.ledger, "_physical_recovery_path_index", observe_path_index)
     monkeypatch.setattr(runner_module.ledger, "_scan_recovery_group", observe_scan)
 
-    events = []
+    events: list[ChunkProgress] = []
     resumed = run_source(tmp_path, "ih", progress_callback=events.append)
 
     assert resumed.chunks_ok == 0
@@ -1645,7 +1657,8 @@ def test_vacuum_removes_malformed_orphan_aggregate_file(tmp_path: Path) -> None:
 def test_hll_distinct_query_is_close_to_exact(tmp_path: Path) -> None:
     _write_catalog(tmp_path)
     rows = [
-        _row("2024-01-01", "Web", "Cards", f"cust-{i}", "Clicked", f"i{i}") for i in range(1_000)
+        _row("2024-01-01", "Web", "Cards", f"cust-{i}", "Clicked", interaction=f"i{i}")
+        for i in range(1_000)
     ]
     _write_data(tmp_path, "ih_20240101000000.parquet", rows)
 

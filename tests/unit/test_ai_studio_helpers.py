@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import ast
 import copy
 import gzip
+import inspect
 import json
 import logging
 import re
@@ -11,14 +13,17 @@ import zipfile
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
+from typing import get_args
 
 import pandas as pd
 import polars as pl
 import pyarrow as pa
 import pytest
 import streamlit as st
+from streamlit.testing.v1 import AppTest
 
 import valuestream.ai.studio as ai_studio
+from tests.ui_fixtures import app_test, stub_context
 from valuestream.ai import (
     AICallSettings,
     call_litellm,
@@ -37,7 +42,8 @@ from valuestream.ai import (
     validate_draft_field_contract,
     validation_trace_for_repair,
 )
-from valuestream.config import model
+from valuestream.charts.recipes import TILE_REQUIRED_ALTERNATIVES
+from valuestream.config import model, validate
 from valuestream.config.loader import load
 from valuestream.readers.discovery import discover
 from valuestream.recipes import (
@@ -48,8 +54,16 @@ from valuestream.recipes import (
     recipe_readiness,
 )
 from valuestream.ui import builder, dimension_profile, forms, recipe_library
-from valuestream.ui.pages import ai_config_studio as ai_config_studio_page
-from valuestream.ui.pages.ai_config_studio import (
+from valuestream.ui.context import load_context
+from valuestream.ui.instrumentation import (
+    AuthoringEvent,
+    AuthoringOutcome,
+    AuthoringStage,
+    AuthoringWorkflow,
+    start_journey,
+)
+from valuestream.ui.views import ai_config_studio as ai_config_studio_page
+from valuestream.ui.views.ai_config_studio import (
     DETERMINISTIC_STEPS,
     STEPS,
     _apply_field_approval_edits,
@@ -295,7 +309,11 @@ def test_workspace_parquet_preview_applies_projection_before_row_limit(
             operations.append(("collect", None))
             return pl.DataFrame({"value": [1, 2]})
 
-    monkeypatch.setattr(ai_config_studio_page.pl, "scan_parquet", lambda _path: FakeLazyFrame())
+    def scan_parquet(_path: Path, *, glob: bool) -> FakeLazyFrame:
+        assert glob is False
+        return FakeLazyFrame()
+
+    monkeypatch.setattr(ai_config_studio_page.pl, "scan_parquet", scan_parquet)
 
     frame = ai_config_studio_page._read_workspace_sample(
         Path("sample.parquet"),
@@ -343,27 +361,20 @@ def test_observed_outcome_groups_cover_every_fixture_value_without_pending() -> 
 
 @pytest.mark.unit
 def test_studio_continue_queues_step_before_jump_widget_renders() -> None:
-    from streamlit.testing.v1 import AppTest
 
     def app() -> None:
-        import streamlit as st
-
-        from valuestream.ui.pages import (
-            ai_config_studio as page,
-        )
-
         steps = ["Sample", "Required Fields"]
-        queued = page._normalize_studio_step(
+        queued = ai_config_studio_page._normalize_studio_step(
             st.session_state.pop("ai_studio_next_step", None), steps
         )
         if queued in steps:
             st.session_state["ai_studio_step"] = queued
             st.session_state["ai_studio_jump_step"] = queued
         current = st.session_state.get("ai_studio_step", steps[0])
-        current = page._render_studio_step_header(current, steps)
-        page._render_studio_step_navigation(current, steps)
+        current = ai_config_studio_page._render_studio_step_header(current, steps)
+        ai_config_studio_page._render_studio_step_navigation(current, steps)
 
-    at = AppTest.from_function(app).run()
+    at = app_test(app).run()
 
     next(widget for widget in at.button if widget.label == "Continue").click().run()
 
@@ -374,30 +385,25 @@ def test_studio_continue_queues_step_before_jump_widget_renders() -> None:
 
 @pytest.mark.unit
 def test_schema_contract_review_queues_navigation_without_mutating_rendered_widget() -> None:
-    from streamlit.testing.v1 import AppTest
 
     def app() -> None:
-        import streamlit as st
-
-        from valuestream.ui.pages import ai_config_studio as page
-
-        steps = page.STEPS
-        st.session_state[page.AI_STUDIO_SCHEMA_CONTRACT_STALE_KEY] = True
-        queued = page._normalize_studio_step(
+        steps = ai_config_studio_page.STEPS
+        st.session_state[ai_config_studio_page.AI_STUDIO_SCHEMA_CONTRACT_STALE_KEY] = True
+        queued = ai_config_studio_page._normalize_studio_step(
             st.session_state.pop("ai_studio_next_step", None), steps
         )
         if queued in steps:
             st.session_state["ai_studio_step"] = queued
             st.session_state["ai_studio_jump_step"] = queued
-        current = page._normalize_studio_step(
+        current = ai_config_studio_page._normalize_studio_step(
             st.session_state.get("ai_studio_step", steps[0]), steps
         )
         assert current is not None
         st.session_state["ai_studio_step"] = current
-        page._render_studio_step_header(current, steps)
-        page._render_schema_contract_notice(steps)
+        ai_config_studio_page._render_studio_step_header(current, steps)
+        ai_config_studio_page._render_schema_contract_notice(steps)
 
-    at = AppTest.from_function(app).run()
+    at = app_test(app).run()
     at = (
         next(button for button in at.button if button.label == "Review updated draft").click().run()
     )
@@ -410,29 +416,26 @@ def test_schema_contract_review_queues_navigation_without_mutating_rendered_widg
 
 @pytest.mark.unit
 def test_phase_rail_migrates_legacy_step_and_preserves_committed_state_on_jump() -> None:
-    from streamlit.testing.v1 import AppTest
 
     def app() -> None:
-        import streamlit as st
-
-        from valuestream.ui.pages import ai_config_studio as page
-
-        steps = page._studio_steps(ai_calls_enabled=False)
+        steps = ai_config_studio_page._studio_steps(ai_calls_enabled=False)
         if "qa_phase_seeded" not in st.session_state:
             st.session_state["qa_phase_seeded"] = True
-            st.session_state["ai_studio_step"] = page.STEPS[6]
+            st.session_state["ai_studio_step"] = ai_config_studio_page.STEPS[6]
             st.session_state["qa_committed_draft"] = {"revision": "accepted"}
             st.session_state["ai_studio_reviewed_signature"] = "reviewed"
-        queued = page._normalize_studio_step(
+        queued = ai_config_studio_page._normalize_studio_step(
             st.session_state.pop("ai_studio_next_step", None), steps
         )
         if queued in steps:
             st.session_state["ai_studio_step"] = queued
             st.session_state["ai_studio_jump_step"] = queued
-        current = page._normalize_studio_step(st.session_state["ai_studio_step"], steps)
+        current = ai_config_studio_page._normalize_studio_step(
+            st.session_state["ai_studio_step"], steps
+        )
         assert current is not None
         st.session_state["ai_studio_step"] = current
-        page._render_studio_step_header(
+        ai_config_studio_page._render_studio_step_header(
             current,
             steps,
             statuses={
@@ -443,7 +446,7 @@ def test_phase_rail_migrates_legacy_step_and_preserves_committed_state_on_jump()
             },
         )
 
-    rendered = AppTest.from_function(app).run()
+    rendered = app_test(app).run()
 
     assert not rendered.exception
     assert rendered.session_state["ai_studio_step"] == DETERMINISTIC_STEPS[6]
@@ -469,18 +472,13 @@ def test_phase_rail_migrates_legacy_step_and_preserves_committed_state_on_jump()
 
 @pytest.mark.unit
 def test_required_field_mapping_renders_with_targeted_optional_help() -> None:
-    from streamlit.testing.v1 import AppTest
 
     def app() -> None:
-        from valuestream.ui.pages import (
-            ai_config_studio as page,
-        )
+        sample = ai_config_studio_page._demo_sample()
+        ai_config_studio_page._set_effective_schema_state(sample)
+        ai_config_studio_page._required_fields(sample, sample)
 
-        sample = page._demo_sample()
-        page._set_effective_schema_state(sample)
-        page._required_fields(sample, sample)
-
-    at = AppTest.from_function(app).run()
+    at = app_test(app).run()
 
     assert not at.exception
     assert {widget.label for widget in at.selectbox} >= {
@@ -658,6 +656,10 @@ def test_generate_validated_candidate_repairs_before_returning(
     )
     prompts: list[str] = []
 
+    def call(prompt: str) -> str:
+        prompts.append(prompt)
+        return next(responses)
+
     def validate(candidate: dict) -> tuple[bool, list[str]]:
         return (bool(candidate.get("metrics", {}).get("metrics")), ["missing metric"])
 
@@ -667,7 +669,7 @@ def test_generate_validated_candidate_repairs_before_returning(
     result = ai_studio.generate_validated_candidate(
         base_draft=base,
         prompt="first",
-        call=lambda prompt: (prompts.append(prompt), next(responses))[1],
+        call=call,
         repair_prompt=lambda _draft, issues, _trace: f"repair: {issues[0]}",
         max_repairs=1,
     )
@@ -815,6 +817,10 @@ processors:
     )
     prompts: list[str] = []
 
+    def call(prompt: str) -> str:
+        prompts.append(prompt)
+        return next(responses)
+
     def validate(candidate: dict) -> tuple[bool, list[str]]:
         catalog_ok, catalog_issues = validate_draft_catalog(candidate)
         fields_ok, field_issues = validate_draft_field_contract(
@@ -827,7 +833,7 @@ processors:
     result = ai_studio.generate_validated_candidate(
         base_draft=base,
         prompt="draft",
-        call=lambda prompt: (prompts.append(prompt), next(responses))[1],
+        call=call,
         repair_prompt=lambda _draft, issues, _trace: f"repair: {issues[0]}",
         max_repairs=1,
         validate=validate,
@@ -856,7 +862,7 @@ def test_generate_validated_candidate_never_returns_invalid_output(
         base_draft=accepted,
         prompt="first",
         call=lambda _prompt: (
-            "metrics: {catalog_version: 2, " "metrics: {bad: {processor: missing, kind: formula}}}"
+            "metrics: {catalog_version: 2, metrics: {bad: {processor: missing, kind: formula}}}"
         ),
         repair_prompt=lambda _draft, _issues, _trace: "repair",
         max_repairs=2,
@@ -985,7 +991,6 @@ def test_invalid_schema_snapshot_clears_matching_review_on_cache_miss_and_hit() 
 def test_validated_candidate_records_timeout_when_preflight_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from streamlit.testing.v1 import AppTest
 
     events: list[tuple[object, object]] = []
 
@@ -1001,14 +1006,9 @@ def test_validated_candidate_records_timeout_when_preflight_fails(
     )
 
     def app(draft: dict) -> None:
-        import streamlit as st
-
-        from valuestream.ai import AICallSettings
-        from valuestream.ui.pages import ai_config_studio as page
-
         try:
             with st.status("operation") as status:
-                page._run_validated_ai_candidate(
+                ai_config_studio_page._run_validated_ai_candidate(
                     settings=AICallSettings(model="openai/test", api_key="test"),
                     operation="catalog_draft",
                     prompt="draft",
@@ -1020,7 +1020,7 @@ def test_validated_candidate_records_timeout_when_preflight_fails(
         except TimeoutError:
             st.session_state["timeout_caught"] = True
 
-    at = AppTest.from_function(app, kwargs={"draft": _base_draft()}).run()
+    at = app_test(app, draft=_base_draft()).run()
 
     assert not at.exception
     assert at.session_state["timeout_caught"]
@@ -1186,7 +1186,7 @@ def test_apply_draft_rolls_back_catalog_and_ai_config_on_post_write_failure(
 
     with pytest.raises(ValueError, match="post-write validation failed"):
         ai_config_studio_page._apply_draft(
-            SimpleNamespace(workspace=tmp_path),
+            stub_context(workspace=tmp_path),
             draft,
         )
 
@@ -1209,7 +1209,7 @@ def test_apply_draft_persists_reviewed_removals_after_catalog_reload(tmp_path: P
         **current["metrics"]["metrics"]["CTR"],
         "processor": "legacy_engagement",
     }
-    ctx = SimpleNamespace(workspace=tmp_path)
+    ctx = stub_context(workspace=tmp_path)
     ai_config_studio_page._apply_draft(ctx, current)
 
     accepted = _base_draft()
@@ -1553,7 +1553,6 @@ def test_config_draft_prompt_lists_metric_kind_requirements() -> None:
 
 @pytest.mark.unit
 def test_analytics_opportunity_playbook_covers_fat_workspace_patterns() -> None:
-    from typing import get_args
 
     dictionaries = ai_studio.catalog_prompt_dictionaries()
     playbook = dictionaries["analytics_opportunities"]
@@ -1589,6 +1588,11 @@ def test_analytics_opportunity_playbook_covers_fat_workspace_patterns() -> None:
     assert dictionaries["metric_kinds"]["topk_items"]["state_type"] == "topk"
     frequency_processor = dictionaries["processor_kinds"]["frequency_response"]
     assert "frequency_threshold_share" in frequency_processor["compatible_metrics"]
+    selection = frequency_processor["chart_selection"]
+    assert "PriorPositive=false" in selection
+    assert "scale_mode=index_100" in selection
+    assert "value_format=number" in selection
+    assert "max_frequency" in selection
     assert dictionaries["metric_kinds"]["frequency_threshold_share"]["outputs"] == [
         "metric_id",
         "PositiveShareAboveThreshold",
@@ -1666,11 +1670,6 @@ def test_expression_prompt_dictionary_covers_the_closed_dsl() -> None:
 
 @pytest.mark.unit
 def test_chart_prompt_dictionary_matches_tile_validation_contract() -> None:
-    from typing import get_args
-
-    from valuestream.charts.recipes import (
-        TILE_REQUIRED_ALTERNATIVES,
-    )
 
     chart_dictionary = ai_studio.catalog_prompt_dictionaries()["chart_required_fields"]
     required_by_chart = chart_dictionary["required_fields_by_chart"]
@@ -2041,11 +2040,10 @@ def test_processor_editor_state_rows_preserve_kind_specific_extras() -> None:
 
 @pytest.mark.unit
 def test_frequency_response_state_editor_returns_the_canonical_contract() -> None:
-    from streamlit.testing.v1 import AppTest
 
     app = AppTest.from_string(
         """
-from valuestream.ui.pages import ai_config_studio
+from valuestream.ui.views import ai_config_studio
 
 states, valid = ai_config_studio._processor_state_editor(
     {"states": {"Legacy": {"type": "count"}}},
@@ -2068,12 +2066,11 @@ st.session_state["result"] = (states, valid)
 
 @pytest.mark.unit
 def test_frequency_response_state_editor_preserves_a_valid_subset() -> None:
-    from streamlit.testing.v1 import AppTest
 
     subset = {"Positives": {"type": "count", "outcome": "positive"}}
     app = AppTest.from_string(
         f"""
-from valuestream.ui.pages import ai_config_studio
+from valuestream.ui.views import ai_config_studio
 
 states, valid = ai_config_studio._processor_state_editor(
     {{
@@ -2267,14 +2264,8 @@ def test_field_approval_editor_rows_include_approval_examples_and_schema() -> No
 
 @pytest.mark.unit
 def test_new_sample_defaults_example_sharing_off_and_prompt_preview_has_no_values() -> None:
-    from streamlit.testing.v1 import AppTest
 
     def app() -> None:
-        import polars as pl
-        import streamlit as st
-
-        from valuestream.ui.pages import ai_config_studio as page
-
         frame = pl.DataFrame(
             {
                 "Channel": ["Web", "Mobile"],
@@ -2282,23 +2273,25 @@ def test_new_sample_defaults_example_sharing_off_and_prompt_preview_has_no_value
             }
         )
         st.session_state["ai_studio_sample_identity"] = "sample-one"
-        page._initialize_state(frame)
+        ai_config_studio_page._initialize_state(frame)
         available = sorted(frame.columns, key=str.casefold)
-        approved, examples, _ = page._sync_field_approval_state(
+        approved, examples, _ = ai_config_studio_page._sync_field_approval_state(
             frame,
             available,
             ["SubjectID"],
         )
         st.session_state["approved"] = approved
         st.session_state["examples"] = examples
-        st.session_state["schema_preview"] = page._schema_preview_for_ai(frame, approved)
+        st.session_state["schema_preview"] = ai_config_studio_page._schema_preview_for_ai(
+            frame, approved
+        )
         st.session_state["fresh_editor_rows"] = {
             "defaults": list(st.session_state["ai_studio_defaults"]),
             "filters": list(st.session_state["ai_studio_filter_rows"]),
             "calculations": list(st.session_state["ai_studio_calculations"]),
         }
 
-    at = AppTest.from_function(app).run()
+    at = app_test(app).run()
 
     assert not at.exception
     assert at.session_state["approved"] == ["Channel", "SubjectID"]
@@ -2313,15 +2306,10 @@ def test_new_sample_defaults_example_sharing_off_and_prompt_preview_has_no_value
 
 @pytest.mark.unit
 def test_field_scope_change_immediately_invalidates_ai_sharing_confirmation() -> None:
-    from streamlit.testing.v1 import AppTest
 
     def app() -> None:
-        import streamlit as st
-
-        from valuestream.ui.pages import ai_config_studio as page
-
-        st.session_state[page.AI_SHARING_CONFIRMATION_STATE_KEY] = "confirmed"
-        stale_widget_key = f"{page.AI_SHARING_CONFIRMATION_WIDGET_PREFIX}old-scope"
+        st.session_state[ai_config_studio_page.AI_SHARING_CONFIRMATION_STATE_KEY] = "confirmed"
+        stale_widget_key = f"{ai_config_studio_page.AI_SHARING_CONFIRMATION_WIDGET_PREFIX}old-scope"
         st.session_state[stale_widget_key] = True
         st.session_state["ai_studio_copilot_history"] = [
             {"role": "assistant", "content": "Observed alice@example.com"}
@@ -2329,7 +2317,7 @@ def test_field_scope_change_immediately_invalidates_ai_sharing_confirmation() ->
         st.session_state["ai_studio_copilot_questions"] = [{"question": "Keep it?"}]
         st.session_state["ai_studio_copilot_last_prompt"] = "alice@example.com"
         st.session_state["ai_studio_copilot_queued_message"] = "alice@example.com"
-        page._invalidate_ai_sharing_confirmation_if_scope_changed(
+        ai_config_studio_page._invalidate_ai_sharing_confirmation_if_scope_changed(
             previous_approved_fields=["Channel", "Email"],
             previous_example_fields=["Email"],
             approved_fields=["Channel", "Email"],
@@ -2339,7 +2327,7 @@ def test_field_scope_change_immediately_invalidates_ai_sharing_confirmation() ->
         st.session_state["queued_copilot_message_present"] = (
             "ai_studio_copilot_queued_message" in st.session_state
         )
-        st.session_state["post_revoke_prompt"] = page.prompt_for_copilot(
+        st.session_state["post_revoke_prompt"] = ai_config_studio_page.prompt_for_copilot(
             step="9. Metrics",
             user_message="Add a metric.",
             history=st.session_state["ai_studio_copilot_history"],
@@ -2350,7 +2338,7 @@ def test_field_scope_change_immediately_invalidates_ai_sharing_confirmation() ->
             current_draft={},
         )
 
-    at = AppTest.from_function(app).run()
+    at = app_test(app).run()
 
     assert not at.exception
     assert at.session_state[ai_config_studio_page.AI_SHARING_CONFIRMATION_STATE_KEY] == ""
@@ -2366,7 +2354,6 @@ def test_field_scope_change_immediately_invalidates_ai_sharing_confirmation() ->
 def test_ai_calls_require_sample_scoped_data_sharing_confirmation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from streamlit.testing.v1 import AppTest
 
     calls: list[str] = []
 
@@ -2377,11 +2364,6 @@ def test_ai_calls_require_sample_scoped_data_sharing_confirmation(
     monkeypatch.setattr(ai_config_studio_page, "call_litellm", fake_call_litellm)
 
     def app() -> None:
-        import streamlit as st
-
-        from valuestream.ai import AICallSettings
-        from valuestream.ui.pages import ai_config_studio as page
-
         st.session_state.setdefault("ai_studio_sample_identity", "sample-one")
         st.session_state.setdefault("ai_studio_sample_name", "sample.csv")
         st.session_state.setdefault("ai_studio_ai_model", "openai/gpt-test")
@@ -2392,7 +2374,7 @@ def test_ai_calls_require_sample_scoped_data_sharing_confirmation(
         )
         st.session_state.setdefault("ai_studio_approved_fields", ["Channel", "SubjectID"])
         st.session_state.setdefault("ai_studio_example_fields", [])
-        contract = page._ai_sharing_contract([])
+        contract = ai_config_studio_page._ai_sharing_contract([])
         st.session_state["explicit_empty_scope"] = contract["approved_fields"]
         st.session_state["sharing_contract"] = contract
 
@@ -2407,10 +2389,10 @@ def test_ai_calls_require_sample_scoped_data_sharing_confirmation(
                 {"role": "assistant", "content": "Echoed PRIVATE-SAMPLE-VALUE"}
             ]
 
-        page._render_ai_data_sharing_confirmation(["Channel", "SubjectID"])
-        confirmed = page._ai_data_sharing_confirmed(["Channel", "SubjectID"])
+        ai_config_studio_page._render_ai_data_sharing_confirmation(["Channel", "SubjectID"])
+        confirmed = ai_config_studio_page._ai_data_sharing_confirmed(["Channel", "SubjectID"])
         if st.button("Run model", disabled=not confirmed):
-            st.session_state["result"] = page._call_litellm_for_current_sample(
+            st.session_state["result"] = ai_config_studio_page._call_litellm_for_current_sample(
                 AICallSettings(model="openai/gpt-test"),
                 "Generate a draft",
                 approved_fields=["Channel", "SubjectID"],
@@ -2418,7 +2400,7 @@ def test_ai_calls_require_sample_scoped_data_sharing_confirmation(
         st.button("Switch sample", on_click=switch_sample)
         st.button("Seed Copilot history", on_click=seed_copilot_history)
 
-    at = AppTest.from_function(app).run()
+    at = app_test(app).run()
 
     assert not at.exception
     assert at.session_state["explicit_empty_scope"] == []
@@ -2476,8 +2458,6 @@ def test_ai_calls_require_sample_scoped_data_sharing_confirmation(
 
 @pytest.mark.unit
 def test_ai_studio_routes_every_litellm_call_through_sample_consent_guard() -> None:
-    import ast
-    import inspect
 
     class CallVisitor(ast.NodeVisitor):
         def __init__(self) -> None:
@@ -2536,15 +2516,10 @@ def test_apply_field_approval_edits_accepts_legacy_share_column() -> None:
 
 @pytest.mark.unit
 def test_field_approval_editor_commits_one_checkbox_event_on_first_click() -> None:
-    from streamlit.testing.v1 import AppTest
 
     def app() -> None:
-        import streamlit as st
-
-        from valuestream.ui.pages import ai_config_studio as page
-
         editor_key = "test_field_approval_editor"
-        stale_widget_key = f"{page.AI_SHARING_CONFIRMATION_WIDGET_PREFIX}confirmed"
+        stale_widget_key = f"{ai_config_studio_page.AI_SHARING_CONFIRMATION_WIDGET_PREFIX}confirmed"
         if not st.session_state.get("test_field_approval_initialized"):
             st.session_state["test_field_approval_initialized"] = True
             st.session_state[editor_key] = {
@@ -2560,11 +2535,13 @@ def test_field_approval_editor_commits_one_checkbox_event_on_first_click() -> No
             ]
             st.session_state["ai_studio_example_fields"] = []
             st.session_state["ai_studio_group_by_fields"] = ["Channel", "Sensitive"]
-            st.session_state[page.AI_SHARING_CONFIRMATION_STATE_KEY] = "confirmed-scope"
+            st.session_state[ai_config_studio_page.AI_SHARING_CONFIRMATION_STATE_KEY] = (
+                "confirmed-scope"
+            )
             st.session_state[stale_widget_key] = True
         st.button(
             "Apply one editor event",
-            on_click=page._on_field_approval_editor_change,
+            on_click=ai_config_studio_page._on_field_approval_editor_change,
             args=(
                 editor_key,
                 ("Channel", "Sensitive", "SubjectID"),
@@ -2574,7 +2551,7 @@ def test_field_approval_editor_commits_one_checkbox_event_on_first_click() -> No
         )
         st.session_state["stale_consent_widget_present"] = stale_widget_key in st.session_state
 
-    rendered = AppTest.from_function(app).run()
+    rendered = app_test(app).run()
     committed = (
         next(button for button in rendered.button if button.label == "Apply one editor event")
         .click()
@@ -2833,13 +2810,8 @@ def test_tile_inventory_rows_stay_parallel_to_tile_keys() -> None:
 
 @pytest.mark.unit
 def test_tile_keep_table_selects_all_tiles_by_default_in_editor_state() -> None:
-    from streamlit.testing.v1 import AppTest
 
     def app() -> None:
-        import streamlit as st
-
-        from valuestream.ui.pages import ai_config_studio as page
-
         # A stale selection from an earlier session must not uncheck rows:
         # the keep table starts fully checked for every draft revision.
         st.session_state["ai_studio_tiles_to_keep"] = []
@@ -2886,9 +2858,9 @@ def test_tile_keep_table_selects_all_tiles_by_default_in_editor_state() -> None:
                 ],
             },
         }
-        page._render_tile_keep_table(draft, revision="rev-1")
+        ai_config_studio_page._render_tile_keep_table(draft, revision="rev-1")
 
-    at = AppTest.from_function(app).run()
+    at = app_test(app).run()
 
     assert not at.exception
     assert at.session_state["ai_studio_tiles_to_keep"] == [
@@ -2950,34 +2922,23 @@ def test_schema_sample_applies_rename_capitalize_before_later_steps() -> None:
 
 @pytest.mark.unit
 def test_rename_capitalize_toggle_updates_effective_schema_on_same_rerun() -> None:
-    from streamlit.testing.v1 import AppTest
 
     def app() -> None:
-        from pathlib import Path
-        from types import SimpleNamespace
-
-        import polars as pl
-        import streamlit as st
-
-        from valuestream.ui.pages import (
-            ai_config_studio as page,
-        )
-
         raw = pl.DataFrame({"pyChannel": ["Web"], "pxOutcomeTime": ["2026-01-01"]})
-        page._initialize_state(raw)
-        st.session_state[page.AI_CALLS_ENABLED_STATE_KEY] = False
-        schema = page._schema_sample(raw)
-        page._set_effective_schema_state(schema)
-        context = SimpleNamespace(
-            workspace=Path("."),
+        ai_config_studio_page._initialize_state(raw)
+        st.session_state[ai_config_studio_page.AI_CALLS_ENABLED_STATE_KEY] = False
+        schema = ai_config_studio_page._schema_sample(raw)
+        ai_config_studio_page._set_effective_schema_state(schema)
+        context = stub_context(
+            workspace=".",
             catalog=SimpleNamespace(
                 pipelines=SimpleNamespace(sources=[]),
                 processors=SimpleNamespace(processors=[]),
             ),
         )
-        page._sample_step(context, raw, schema)
+        ai_config_studio_page._sample_step(context, raw, schema)
 
-    rendered = AppTest.from_function(app).run()
+    rendered = app_test(app).run()
 
     assert not rendered.exception
     assert rendered.session_state["ai_studio_effective_schema_columns"] == [
@@ -3009,26 +2970,18 @@ def test_rename_capitalize_toggle_updates_effective_schema_on_same_rerun() -> No
 
 @pytest.mark.unit
 def test_rename_capitalize_state_survives_when_sample_widget_is_not_rendered() -> None:
-    from streamlit.testing.v1 import AppTest
 
     def app() -> None:
-        import polars as pl
-        import streamlit as st
-
-        from valuestream.ui.pages import (
-            ai_config_studio as page,
-        )
-
         raw = pl.DataFrame({"pyChannel": ["Web"], "pxOutcomeTime": ["2026-01-01"]})
-        page._initialize_state(raw)
+        ai_config_studio_page._initialize_state(raw)
         screen = st.radio("Screen", ["Sample", "Filters"], key="test_studio_screen")
-        schema = page._schema_sample(raw)
-        page._set_effective_schema_state(schema)
+        schema = ai_config_studio_page._schema_sample(raw)
+        ai_config_studio_page._set_effective_schema_state(schema)
         if screen == "Sample":
-            page._render_rename_capitalize_toggle()
+            ai_config_studio_page._render_rename_capitalize_toggle()
         st.write(",".join(schema.columns))
 
-    rendered = AppTest.from_function(app).run()
+    rendered = app_test(app).run()
     enabled = rendered.toggle(key="ai_studio_rename_capitalize_transform").set_value(True).run()
 
     assert enabled.session_state["ai_studio_rename_capitalize_enabled"] is True
@@ -3171,7 +3124,15 @@ def test_filters_step_uses_effective_schema_as_field_source(monkeypatch) -> None
     effective = pl.DataFrame({"Name": ["Offer"]})
     working = pl.DataFrame({"Name": ["Offer"], "Day": ["2026-01-01"]})
 
-    _render_selected_step(object(), STEPS[3], raw, effective, working, [], None)
+    _render_selected_step(
+        stub_context(),
+        STEPS[3],
+        raw_sample=raw,
+        schema_sample=effective,
+        working=working,
+        approved_fields=[],
+        preprocessing_error=None,
+    )
 
     assert captured["columns"] == ["Name"]
 
@@ -3245,31 +3206,28 @@ def test_rename_capitalize_rejects_raw_names_in_free_form_preprocessing() -> Non
 
 @pytest.mark.unit
 def test_ai_sharing_confirmation_is_not_requested_again_across_unchanged_steps() -> None:
-    from streamlit.testing.v1 import AppTest
 
     def app() -> None:
-        import streamlit as st
-
-        from valuestream.ui.pages import ai_config_studio as page
-
         st.session_state.setdefault("ai_studio_sample_identity", "sample-one")
         st.session_state.setdefault("ai_studio_sample_name", "sample.parquet")
         st.session_state.setdefault("ai_studio_ai_model", "openai/gpt-test")
         st.session_state.setdefault("ai_studio_ai_provider", "openai")
-        steps = page.STEPS[:7]
+        steps = ai_config_studio_page.STEPS[:7]
         current = st.session_state.get("ai_studio_step", steps[0])
-        queued = page._normalize_studio_step(
+        queued = ai_config_studio_page._normalize_studio_step(
             st.session_state.pop("ai_studio_next_step", None), steps
         )
         if queued in steps:
             current = queued
             st.session_state["ai_studio_step"] = queued
             st.session_state["ai_studio_jump_step"] = queued
-        page._render_ai_data_sharing_confirmation(["Channel", "OutcomeTime"])
-        st.session_state["confirmed"] = page._ai_data_sharing_confirmed(["Channel", "OutcomeTime"])
-        page._render_studio_step_navigation(current, steps)
+        ai_config_studio_page._render_ai_data_sharing_confirmation(["Channel", "OutcomeTime"])
+        st.session_state["confirmed"] = ai_config_studio_page._ai_data_sharing_confirmed(
+            ["Channel", "OutcomeTime"]
+        )
+        ai_config_studio_page._render_studio_step_navigation(current, steps)
 
-    rendered = AppTest.from_function(app).run()
+    rendered = app_test(app).run()
     consent = next(
         item
         for item in rendered.checkbox
@@ -3462,7 +3420,6 @@ def test_call_litellm_logs_failure_without_prompt_or_exception_message(
 def test_ai_refine_panel_holds_revision_in_pending_review(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from streamlit.testing.v1 import AppTest
 
     responses = iter(
         [
@@ -3492,17 +3449,13 @@ metrics:
     monkeypatch.setattr(ai_config_studio_page, "call_litellm", fake_call_litellm)
 
     def app(draft: dict) -> None:
-        import streamlit as st
-
-        from valuestream.ui.pages import ai_config_studio as page
-
-        st.session_state[page.AI_CALLS_ENABLED_STATE_KEY] = True
+        st.session_state[ai_config_studio_page.AI_CALLS_ENABLED_STATE_KEY] = True
         st.session_state["ai_studio_ai_model"] = "openai/gpt-test"
         st.session_state["ai_studio_api_key"] = "test-key"
         st.session_state["ai_studio_user_goals"] = "Track total volume."
-        page._render_ai_refine_panel(draft, None, ["Channel"])
+        ai_config_studio_page._render_ai_refine_panel(draft, None, ["Channel"])
 
-    at = AppTest.from_function(app, kwargs={"draft": _base_draft()}).run()
+    at = app_test(app, draft=_base_draft()).run()
 
     assert not at.exception
     change_request = next(widget for widget in at.text_area if widget.label == "Change Request")
@@ -3520,19 +3473,14 @@ metrics:
 
 @pytest.mark.unit
 def test_workspace_save_bar_exposes_ready_and_published_states() -> None:
-    from streamlit.testing.v1 import AppTest
 
     def app(draft: dict, published: bool) -> None:
-        from types import SimpleNamespace
-
-        import streamlit as st
-
-        from valuestream.ui.pages import ai_config_studio as page
-
         st.session_state["ai_studio_draft"] = draft
         st.session_state["ai_studio_pending_draft"] = None
-        st.session_state["ai_studio_reviewed_signature"] = page._draft_signature(draft)
-        st.session_state["ai_studio_sample_source_plan"] = page.SampleSourcePlan(
+        st.session_state["ai_studio_reviewed_signature"] = ai_config_studio_page._draft_signature(
+            draft
+        )
+        st.session_state["ai_studio_sample_source_plan"] = ai_config_studio_page.SampleSourcePlan(
             "CSV",
             "sample",
             "csv",
@@ -3544,15 +3492,12 @@ def test_workspace_save_bar_exposes_ready_and_published_states() -> None:
         st.session_state["ai_studio_reader_root"] = "data"
         st.session_state["ai_studio_file_pattern"] = "sample.csv"
         st.session_state["ai_studio_published_signature"] = (
-            page._draft_signature(draft) if published else ""
+            ai_config_studio_page._draft_signature(draft) if published else ""
         )
-        page._render_workspace_save_bar(SimpleNamespace(workspace="."))
+        ai_config_studio_page._render_workspace_save_bar(stub_context(workspace="."))
 
-    ready = AppTest.from_function(app, kwargs={"draft": _base_draft(), "published": False}).run()
-    published = AppTest.from_function(
-        app,
-        kwargs={"draft": _base_draft(), "published": True},
-    ).run()
+    ready = app_test(app, draft=_base_draft(), published=False).run()
+    published = app_test(app, draft=_base_draft(), published=True).run()
 
     assert not ready.exception
     assert ready.button[0].label == "Apply to workspace"
@@ -3566,7 +3511,6 @@ def test_workspace_save_bar_exposes_ready_and_published_states() -> None:
 def test_workspace_apply_exception_records_bounded_apply_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from streamlit.testing.v1 import AppTest
 
     events: list[dict[str, object]] = []
 
@@ -3582,16 +3526,12 @@ def test_workspace_apply_exception_records_bounded_apply_failure(
     monkeypatch.setattr(ai_config_studio_page, "_apply_draft", fail_apply)
 
     def app(draft: dict) -> None:
-        from types import SimpleNamespace
-
-        import streamlit as st
-
-        from valuestream.ui.pages import ai_config_studio as page
-
         st.session_state["ai_studio_draft"] = draft
         st.session_state["ai_studio_pending_draft"] = None
-        st.session_state["ai_studio_reviewed_signature"] = page._draft_signature(draft)
-        st.session_state["ai_studio_sample_source_plan"] = page.SampleSourcePlan(
+        st.session_state["ai_studio_reviewed_signature"] = ai_config_studio_page._draft_signature(
+            draft
+        )
+        st.session_state["ai_studio_sample_source_plan"] = ai_config_studio_page.SampleSourcePlan(
             "CSV",
             "sample",
             "csv",
@@ -3602,44 +3542,38 @@ def test_workspace_apply_exception_records_bounded_apply_failure(
         st.session_state["ai_studio_reader_kind"] = "csv"
         st.session_state["ai_studio_reader_root"] = "data"
         st.session_state["ai_studio_file_pattern"] = "sample.csv"
-        page._render_workspace_save_bar(SimpleNamespace(workspace="."))
+        ai_config_studio_page._render_workspace_save_bar(stub_context(workspace="."))
 
-    rendered = AppTest.from_function(app, kwargs={"draft": _base_draft()}).run()
+    rendered = app_test(app, draft=_base_draft()).run()
     rendered = rendered.button[0].click().run()
 
     assert not rendered.exception
-    failed = next(event for event in events if event["event"].value == "failed")  # type: ignore[union-attr]
-    assert failed["workflow"].value == "ai_studio"  # type: ignore[union-attr]
-    assert failed["stage"].value == "apply"  # type: ignore[union-attr]
-    assert failed["outcome"].value == "timeout"  # type: ignore[union-attr]
+    failed = next(event for event in events if event["event"] is AuthoringEvent.FAILED)
+    assert failed["workflow"] is AuthoringWorkflow.AI_STUDIO
+    assert failed["stage"] is AuthoringStage.APPLY
+    assert failed["outcome"] is AuthoringOutcome.TIMEOUT
     assert all("PRIVATE-CUSTOMER-42" not in str(value) for value in failed.values())
 
 
 @pytest.mark.unit
 def test_studio_status_panel_does_not_repeat_apply_action_on_early_steps() -> None:
-    from streamlit.testing.v1 import AppTest
 
     def app(draft: dict) -> None:
-        from types import SimpleNamespace
-
-        import polars as pl
-        import streamlit as st
-
-        from valuestream.ui.pages import ai_config_studio as page
-
-        st.session_state[page.AI_CALLS_ENABLED_STATE_KEY] = True
+        st.session_state[ai_config_studio_page.AI_CALLS_ENABLED_STATE_KEY] = True
         st.session_state["ai_studio_draft"] = draft
         st.session_state["ai_studio_pending_draft"] = None
-        st.session_state["ai_studio_reviewed_signature"] = page._draft_signature(draft)
-        page._studio_status_bar(
-            SimpleNamespace(workspace="."),
+        st.session_state["ai_studio_reviewed_signature"] = ai_config_studio_page._draft_signature(
+            draft
+        )
+        ai_config_studio_page._studio_status_bar(
+            stub_context(workspace="."),
             pl.DataFrame({"Channel": ["Web"]}),
             pl.DataFrame({"Channel": ["Web"]}),
             ["Channel"],
             None,
         )
 
-    rendered = AppTest.from_function(app, kwargs={"draft": _base_draft()}).run()
+    rendered = app_test(app, draft=_base_draft()).run()
 
     assert not rendered.exception
     assert all(button.label != "Apply to workspace" for button in rendered.button)
@@ -3736,7 +3670,7 @@ def test_deterministic_apply_readiness_is_complete_with_consistent_counts() -> N
     st.session_state["ai_studio_pending_draft"] = None
 
     readiness = ai_config_studio_page._studio_apply_readiness(
-        SimpleNamespace(catalog=model.Catalog.model_validate(draft)),
+        stub_context(catalog=model.Catalog.model_validate(draft)),
         draft,
         ["Channel", "Outcome"],
         None,
@@ -3784,7 +3718,7 @@ def test_invalid_schema_snapshot_is_not_reported_as_reviewed_or_published() -> N
     st.session_state["ai_studio_pending_draft"] = None
 
     readiness = ai_config_studio_page._studio_apply_readiness(
-        SimpleNamespace(catalog=model.Catalog.model_validate(draft)),
+        stub_context(catalog=model.Catalog.model_validate(draft)),
         draft,
         approved,
         None,
@@ -3802,7 +3736,6 @@ def test_invalid_schema_snapshot_is_not_reported_as_reviewed_or_published() -> N
 def test_status_bar_keeps_invalid_review_and_workspace_pending(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from streamlit.testing.v1 import AppTest
 
     badges: list[tuple[str, str]] = []
     monkeypatch.setattr(
@@ -3812,16 +3745,9 @@ def test_status_bar_keeps_invalid_review_and_workspace_pending(
     )
 
     def app(draft: dict) -> None:
-        from types import SimpleNamespace
-
-        import polars as pl
-        import streamlit as st
-
-        from valuestream.ui.pages import ai_config_studio as page
-
         approved = ["Channel", "CustomerID", "Outcome", "OutcomeTime"]
-        signature = page._draft_signature(draft)
-        st.session_state[page.AI_CALLS_ENABLED_STATE_KEY] = False
+        signature = ai_config_studio_page._draft_signature(draft)
+        st.session_state[ai_config_studio_page.AI_CALLS_ENABLED_STATE_KEY] = False
         st.session_state["ai_studio_draft"] = draft
         st.session_state["ai_studio_draft_source"] = ""
         st.session_state["ai_studio_source_id"] = "ih"
@@ -3839,7 +3765,9 @@ def test_status_bar_keeps_invalid_review_and_workspace_pending(
                 "OutcomeTime": ["2026-07-01T09:00:00Z"],
             }
         )
-        page._studio_status_bar(SimpleNamespace(workspace="."), sample, sample, approved, None)
+        ai_config_studio_page._studio_status_bar(
+            stub_context(workspace="."), sample, sample, approved, None
+        )
 
     draft = _base_draft()
     source = draft["pipelines"]["sources"][0]
@@ -3850,7 +3778,7 @@ def test_status_bar_keeps_invalid_review_and_workspace_pending(
     source["transforms"] = [{"kind": "rename_capitalize"}]
     draft["processors"]["processors"][0]["group_by"] = ["pyChannel"]
 
-    rendered = AppTest.from_function(app, kwargs={"draft": draft}).run()
+    rendered = app_test(app, draft=draft).run()
 
     assert not rendered.exception
     assert dict(badges)["Validation"] == "blocked"
@@ -3861,38 +3789,27 @@ def test_status_bar_keeps_invalid_review_and_workspace_pending(
 
 @pytest.mark.unit
 def test_provider_readiness_groups_blockers_and_jump_preserves_committed_state() -> None:
-    from streamlit.testing.v1 import AppTest
 
     invalid_draft = _base_draft()
     invalid_draft["dashboards"]["dashboards"][0]["pages"][0]["tiles"][0]["metric"] = "MissingMetric"
 
     def app(draft: dict, catalog_payload: dict) -> None:
-        from types import SimpleNamespace
-
-        import streamlit as st
-
-        from valuestream.config import model as config_model
-        from valuestream.ui.pages import ai_config_studio as page
-
         if "qa_readiness_seeded" not in st.session_state:
             st.session_state["qa_readiness_seeded"] = True
-            st.session_state[page.AI_CALLS_ENABLED_STATE_KEY] = True
-            st.session_state["ai_studio_draft_source"] = page.CATALOG_DRAFT_SOURCE
+            st.session_state[ai_config_studio_page.AI_CALLS_ENABLED_STATE_KEY] = True
+            st.session_state["ai_studio_draft_source"] = ai_config_studio_page.CATALOG_DRAFT_SOURCE
             st.session_state["ai_studio_pending_draft"] = {"proposal": "waiting"}
             st.session_state["qa_committed_editor"] = {"saved": True}
-        readiness = page._studio_apply_readiness(
-            SimpleNamespace(catalog=config_model.Catalog.model_validate(catalog_payload)),
+        readiness = ai_config_studio_page._studio_apply_readiness(
+            stub_context(catalog=model.Catalog.model_validate(catalog_payload)),
             draft,
             ["Channel"],
             None,
             ai_calls_enabled=True,
         )
-        page._render_apply_readiness(readiness)
+        ai_config_studio_page._render_apply_readiness(readiness)
 
-    rendered = AppTest.from_function(
-        app,
-        kwargs={"draft": invalid_draft, "catalog_payload": _base_draft()},
-    ).run()
+    rendered = app_test(app, draft=invalid_draft, catalog_payload=_base_draft()).run()
 
     assert not rendered.exception
     assert any("2 blocker(s)" in item.value for item in rendered.markdown)
@@ -3915,24 +3832,15 @@ def test_provider_readiness_groups_blockers_and_jump_preserves_committed_state()
 
 @pytest.mark.unit
 def test_apply_and_export_disabled_reasons_are_adjacent_when_no_draft() -> None:
-    from streamlit.testing.v1 import AppTest
 
     def app(catalog_payload: dict) -> None:
-        from types import SimpleNamespace
-
-        import polars as pl
-        import streamlit as st
-
-        from valuestream.config import model as config_model
-        from valuestream.ui.pages import ai_config_studio as page
-
-        st.session_state[page.AI_CALLS_ENABLED_STATE_KEY] = False
+        st.session_state[ai_config_studio_page.AI_CALLS_ENABLED_STATE_KEY] = False
         st.session_state["ai_studio_draft"] = None
         st.session_state["ai_studio_pending_draft"] = None
-        page._save_export(
-            SimpleNamespace(
-                catalog=config_model.Catalog.model_validate(catalog_payload),
-                validation=SimpleNamespace(issues=[], ok=True),
+        ai_config_studio_page._save_export(
+            stub_context(
+                catalog=model.Catalog.model_validate(catalog_payload),
+                validation=validate.CatalogValidationResult(ok=True),
                 workspace=".",
             ),
             pl.DataFrame({"Channel": ["Web"]}),
@@ -3940,7 +3848,7 @@ def test_apply_and_export_disabled_reasons_are_adjacent_when_no_draft() -> None:
             None,
         )
 
-    rendered = AppTest.from_function(app, kwargs={"catalog_payload": _base_draft()}).run()
+    rendered = app_test(app, catalog_payload=_base_draft()).run()
 
     assert not rendered.exception
     apply_button = next(
@@ -3979,7 +3887,7 @@ def test_builder_source_addition_draft_is_additive_and_namespaces_generated_ids(
     candidate["metrics"]["metrics"]["CTR"]["processor"] = "sample_engagement"
 
     merged = ai_config_studio_page._builder_source_addition_draft(
-        SimpleNamespace(catalog=model.Catalog.model_validate(active)),
+        stub_context(catalog=model.Catalog.model_validate(active)),
         candidate,
     )
 
@@ -4010,7 +3918,7 @@ def test_builder_source_addition_rejects_duplicate_source_without_mutating_candi
 
     with pytest.raises(ValueError, match="never edits an existing source implicitly"):
         ai_config_studio_page._builder_source_addition_draft(
-            SimpleNamespace(catalog=model.Catalog.model_validate(active)),
+            stub_context(catalog=model.Catalog.model_validate(active)),
             candidate,
         )
 
@@ -4021,7 +3929,6 @@ def test_builder_source_addition_rejects_duplicate_source_without_mutating_candi
 def test_builder_source_handoff_is_deterministic_sample_first_and_preserves_journey(
     tmp_path: Path,
 ) -> None:
-    from streamlit.testing.v1 import AppTest
 
     draft = _base_draft()
     builder.write_pipelines_definition(tmp_path, draft["pipelines"])
@@ -4030,15 +3937,6 @@ def test_builder_source_handoff_is_deterministic_sample_first_and_preserves_jour
     builder.write_dashboards_definition(tmp_path, draft["dashboards"])
 
     def app(workspace: str) -> None:
-        import streamlit as st
-
-        from valuestream.ui.context import load_context
-        from valuestream.ui.instrumentation import (
-            AuthoringWorkflow,
-            start_journey,
-        )
-        from valuestream.ui.pages import ai_config_studio as page
-
         st.query_params["mode"] = "deterministic"
         st.query_params["from"] = "configuration_builder"
         st.query_params["intent"] = "add_source"
@@ -4047,9 +3945,9 @@ def test_builder_source_handoff_is_deterministic_sample_first_and_preserves_jour
             st.session_state,
             workflow=AuthoringWorkflow.BUILDER,
         )
-        page.render(load_context(workspace))
+        ai_config_studio_page.render(load_context(workspace))
 
-    rendered = AppTest.from_function(app, kwargs={"workspace": str(tmp_path)}).run(timeout=15)
+    rendered = app_test(app, workspace=str(tmp_path)).run(timeout=15)
 
     assert not rendered.exception
     assert (
@@ -4059,20 +3957,15 @@ def test_builder_source_handoff_is_deterministic_sample_first_and_preserves_jour
     assert rendered.session_state["vs_authoring_journey_workflow"] == "builder"
     assert rendered.session_state[ai_config_studio_page.AI_CALLS_ENABLED_STATE_KEY] is False
     assert rendered.session_state["ai_studio_active_workspace_name"] == "test"
-    links = {item.label: item.url for item in rendered.get("link_button")}
+    links = {item.label: item.url for item in rendered.link_button}
     assert links["Cancel and return to Builder"].endswith("ai_studio_source_cancelled")
     assert not any("review the current catalog draft" in str(item.value) for item in rendered.info)
 
 
 @pytest.mark.unit
 def test_builder_source_receipt_returns_explicitly_after_apply() -> None:
-    from streamlit.testing.v1 import AppTest
 
     def app() -> None:
-        import streamlit as st
-
-        from valuestream.ui.pages import ai_config_studio as page
-
         st.query_params["mode"] = "deterministic"
         st.query_params["from"] = "configuration_builder"
         st.query_params["intent"] = "add_source"
@@ -4082,12 +3975,12 @@ def test_builder_source_receipt_returns_explicitly_after_apply() -> None:
             "requires_data_run": True,
             "source_count": 2,
         }
-        page._render_outcome_receipt()
+        ai_config_studio_page._render_outcome_receipt()
 
-    rendered = AppTest.from_function(app).run()
+    rendered = app_test(app).run()
 
     assert not rendered.exception
-    links = {item.label: item.url for item in rendered.get("link_button")}
+    links = {item.label: item.url for item in rendered.link_button}
     assert links["Return to Configuration Builder"].endswith("ai_studio_source_applied")
     assert any("run its data separately" in str(item.value) for item in rendered.caption)
 
@@ -4110,20 +4003,14 @@ def test_workspace_replacement_impact_lists_objects_the_draft_would_remove() -> 
 
 @pytest.mark.unit
 def test_workspace_apply_requires_explicit_replacement_consent() -> None:
-    from streamlit.testing.v1 import AppTest
 
     def app(draft: dict, catalog_payload: dict, confirm: bool) -> None:
-        from types import SimpleNamespace
-
-        import streamlit as st
-
-        from valuestream.config import model as config_model
-        from valuestream.ui.pages import ai_config_studio as page
-
         st.session_state["ai_studio_draft"] = draft
         st.session_state["ai_studio_pending_draft"] = None
-        st.session_state["ai_studio_reviewed_signature"] = page._draft_signature(draft)
-        st.session_state["ai_studio_sample_source_plan"] = page.SampleSourcePlan(
+        st.session_state["ai_studio_reviewed_signature"] = ai_config_studio_page._draft_signature(
+            draft
+        )
+        st.session_state["ai_studio_sample_source_plan"] = ai_config_studio_page.SampleSourcePlan(
             "CSV",
             "sample",
             "csv",
@@ -4136,11 +4023,13 @@ def test_workspace_apply_requires_explicit_replacement_consent() -> None:
         st.session_state["ai_studio_file_pattern"] = "sample.csv"
         st.session_state["ai_studio_published_signature"] = ""
         if confirm:
-            st.session_state[page.AI_REPLACEMENT_CONFIRM_STATE_KEY] = page._draft_signature(draft)
-        page._render_workspace_save_bar(
-            SimpleNamespace(
+            st.session_state[ai_config_studio_page.AI_REPLACEMENT_CONFIRM_STATE_KEY] = (
+                ai_config_studio_page._draft_signature(draft)
+            )
+        ai_config_studio_page._render_workspace_save_bar(
+            stub_context(
                 workspace=".",
-                catalog=config_model.Catalog.model_validate(catalog_payload),
+                catalog=model.Catalog.model_validate(catalog_payload),
             )
         )
 
@@ -4151,13 +4040,11 @@ def test_workspace_apply_requires_explicit_replacement_consent() -> None:
         "expression": {"col": "Count"},
     }
 
-    blocked = AppTest.from_function(
-        app,
-        kwargs={"draft": _base_draft(), "catalog_payload": catalog_payload, "confirm": False},
+    blocked = app_test(
+        app, draft=_base_draft(), catalog_payload=catalog_payload, confirm=False
     ).run()
-    confirmed = AppTest.from_function(
-        app,
-        kwargs={"draft": _base_draft(), "catalog_payload": catalog_payload, "confirm": True},
+    confirmed = app_test(
+        app, draft=_base_draft(), catalog_payload=catalog_payload, confirm=True
     ).run()
 
     assert not blocked.exception
@@ -4173,13 +4060,9 @@ def test_workspace_apply_requires_explicit_replacement_consent() -> None:
 
 @pytest.mark.unit
 def test_sync_source_filter_editor_keeps_or_logic_editable_as_rules() -> None:
-    from streamlit.testing.v1 import AppTest
 
     def app() -> None:
-        from valuestream.config import model as config_model
-        from valuestream.ui.pages import ai_config_studio as page
-
-        source = config_model.Source.model_validate(
+        source = model.Source.model_validate(
             {
                 "id": "ih",
                 "reader": {"kind": "csv", "file_pattern": "*.csv"},
@@ -4197,9 +4080,9 @@ def test_sync_source_filter_editor_keeps_or_logic_editable_as_rules() -> None:
                 ],
             }
         )
-        page._sync_source_filter_editor(source)
+        ai_config_studio_page._sync_source_filter_editor(source)
 
-    at = AppTest.from_function(app).run()
+    at = app_test(app).run()
 
     assert not at.exception
     # OR logic previously forced the read-only Raw AST fallback; Builder parity
@@ -4213,13 +4096,8 @@ def test_sync_source_filter_editor_keeps_or_logic_editable_as_rules() -> None:
 
 @pytest.mark.unit
 def test_current_filter_expression_honors_combine_and_formula() -> None:
-    from streamlit.testing.v1 import AppTest
 
     def app(logic_mode: str, combine: str, formula: str) -> None:
-        import streamlit as st
-
-        from valuestream.ui.pages import ai_config_studio as page
-
         st.session_state["ai_studio_filter_mode"] = "Rules"
         st.session_state["ai_studio_filter_rows"] = [
             {"Field": "Channel", "Operator": "==", "Value": "Web", "Enabled": True},
@@ -4228,14 +4106,10 @@ def test_current_filter_expression_honors_combine_and_formula() -> None:
         st.session_state["ai_studio_filter_rows_logic_mode"] = logic_mode
         st.session_state["ai_studio_filter_rows_combine"] = combine
         st.session_state["ai_studio_filter_rows_formula"] = formula
-        st.session_state["compiled"] = page._current_filter_expression()
+        st.session_state["compiled"] = ai_config_studio_page._current_filter_expression()
 
-    basic_or = AppTest.from_function(
-        app, kwargs={"logic_mode": "Basic", "combine": "OR", "formula": ""}
-    ).run()
-    advanced = AppTest.from_function(
-        app, kwargs={"logic_mode": "Advanced", "combine": "AND", "formula": "E1 AND NOT E2"}
-    ).run()
+    basic_or = app_test(app, logic_mode="Basic", combine="OR", formula="").run()
+    advanced = app_test(app, logic_mode="Advanced", combine="AND", formula="E1 AND NOT E2").run()
 
     assert not basic_or.exception
     assert basic_or.session_state["compiled"]["op"] == "or"
@@ -4286,14 +4160,8 @@ def test_processor_states_from_rows_rejects_mismatched_sketch_parameter() -> Non
 
 @pytest.mark.unit
 def test_processor_parameter_editor_renders_builder_parity_controls() -> None:
-    from streamlit.testing.v1 import AppTest
 
     def app() -> None:
-        import polars as inner_pl
-        import streamlit as st
-
-        from valuestream.ui.pages import ai_config_studio as page
-
         draft = {
             "pipelines": {
                 "catalog_version": 2,
@@ -4341,13 +4209,13 @@ def test_processor_parameter_editor_renders_builder_parity_controls() -> None:
             "metrics": {"catalog_version": 2, "metrics": {}},
             "dashboards": {"catalog_version": 2, "theme": {}, "dashboards": []},
         }
-        working = inner_pl.DataFrame(
-            {"Channel": ["Web"], "Outcome": ["Clicked"], "CustomerID": ["c-1"]}
+        working = pl.DataFrame({"Channel": ["Web"], "Outcome": ["Clicked"], "CustomerID": ["c-1"]})
+        ai_config_studio_page._render_processor_parameter_editor(
+            draft, working, ["Channel", "Outcome"]
         )
-        page._render_processor_parameter_editor(draft, working, ["Channel", "Outcome"])
         st.session_state["editor_rendered"] = True
 
-    at = AppTest.from_function(app).run()
+    at = app_test(app).run()
 
     assert not at.exception
     assert at.session_state["editor_rendered"] is True
@@ -4375,13 +4243,8 @@ def test_processor_parameter_editor_renders_builder_parity_controls() -> None:
 
 @pytest.mark.unit
 def test_metric_parameter_editor_shows_outputs_and_preserves_untouched_metric() -> None:
-    from streamlit.testing.v1 import AppTest
 
     def app() -> None:
-        import streamlit as st
-
-        from valuestream.ui.pages import ai_config_studio as page
-
         draft = {
             "pipelines": {
                 "catalog_version": 2,
@@ -4423,9 +4286,11 @@ def test_metric_parameter_editor_shows_outputs_and_preserves_untouched_metric() 
             },
             "dashboards": {"catalog_version": 2, "theme": {}, "dashboards": []},
         }
-        page._render_metric_parameter_editor(st.session_state.setdefault("ai_studio_draft", draft))
+        ai_config_studio_page._render_metric_parameter_editor(
+            st.session_state.setdefault("ai_studio_draft", draft)
+        )
 
-    at = AppTest.from_function(app).run()
+    at = app_test(app).run()
 
     assert not at.exception
     outputs = next(widget for widget in at.text_input if widget.label == "Outputs")
@@ -4456,28 +4321,24 @@ def test_metric_parameter_editor_shows_outputs_and_preserves_untouched_metric() 
 
 @pytest.mark.unit
 def test_draft_catalog_emits_defaults_transform_without_rename_capitalize() -> None:
-    from streamlit.testing.v1 import AppTest
 
     def app() -> None:
-        import polars as inner_pl
-        import streamlit as st
-
-        from valuestream.ui.pages import ai_config_studio as page
-
         st.session_state["ai_studio_defaults"] = [
             {"Field": "Channel", "Default Value": "Unknown", "Enabled": True}
         ]
-        st.session_state[page.AI_STUDIO_RENAME_CAPITALIZE_STATE_KEY] = False
-        working = inner_pl.DataFrame(
+        st.session_state[ai_config_studio_page.AI_STUDIO_RENAME_CAPITALIZE_STATE_KEY] = False
+        working = pl.DataFrame(
             {
                 "SubjectID": ["c-1"],
                 "Outcome": ["Clicked"],
                 "Channel": ["Web"],
             }
         )
-        st.session_state["draft"] = page._build_draft_catalog(working, ["Channel", "Outcome"])
+        st.session_state["draft"] = ai_config_studio_page._build_draft_catalog(
+            working, ["Channel", "Outcome"]
+        )
 
-    at = AppTest.from_function(app).run()
+    at = app_test(app).run()
 
     assert not at.exception
     source = at.session_state["draft"]["pipelines"]["sources"][0]
@@ -4490,13 +4351,8 @@ def test_draft_catalog_emits_defaults_transform_without_rename_capitalize() -> N
 
 @pytest.mark.unit
 def test_chat_review_edits_draft_chat_settings() -> None:
-    from streamlit.testing.v1 import AppTest
 
     def app() -> None:
-        import streamlit as st
-
-        from valuestream.ui.pages import ai_config_studio as page
-
         st.session_state.setdefault(
             "ai_studio_draft",
             {
@@ -4531,9 +4387,9 @@ def test_chat_review_edits_draft_chat_settings() -> None:
                 "dashboards": {"catalog_version": 2, "theme": {}, "dashboards": []},
             },
         )
-        page._chat_review()
+        ai_config_studio_page._chat_review()
 
-    at = AppTest.from_function(app).run()
+    at = app_test(app).run()
     assert not at.exception
 
     prompt = next(widget for widget in at.text_area if widget.label == "Agent Prompt")
@@ -4623,24 +4479,18 @@ def _report_editor_draft() -> dict:
 
 @pytest.mark.unit
 def test_report_tile_editor_updates_existing_tile_in_draft() -> None:
-    from streamlit.testing.v1 import AppTest
 
     def app(draft: dict) -> None:
-        import polars as inner_pl
-        import streamlit as st
-
-        from valuestream.ui.pages import ai_config_studio as page
-
         st.session_state.setdefault("ai_studio_draft", draft)
         st.session_state.setdefault(
             "ai_studio_tile_editor_selection", "overview/volume/volume_trend"
         )
-        working = inner_pl.DataFrame(
-            {"Channel": ["Web"], "Outcome": ["Clicked"], "Day": ["2026-01-01"]}
+        working = pl.DataFrame({"Channel": ["Web"], "Outcome": ["Clicked"], "Day": ["2026-01-01"]})
+        ai_config_studio_page._render_report_tile_editor(
+            st.session_state["ai_studio_draft"], working
         )
-        page._render_report_tile_editor(st.session_state["ai_studio_draft"], working)
 
-    at = AppTest.from_function(app, kwargs={"draft": _report_editor_draft()}).run()
+    at = app_test(app, draft=_report_editor_draft()).run()
 
     assert not at.exception
     # Builder-parity landmarks: metric/chart selectors, page settings, YAML.
@@ -4667,24 +4517,18 @@ def test_report_tile_editor_updates_existing_tile_in_draft() -> None:
 
 @pytest.mark.unit
 def test_report_tile_editor_deletes_tile_but_keeps_containers() -> None:
-    from streamlit.testing.v1 import AppTest
 
     def app(draft: dict) -> None:
-        import polars as inner_pl
-        import streamlit as st
-
-        from valuestream.ui.pages import ai_config_studio as page
-
         st.session_state.setdefault("ai_studio_draft", draft)
         st.session_state.setdefault(
             "ai_studio_tile_editor_selection", "overview/volume/volume_trend"
         )
-        working = inner_pl.DataFrame(
-            {"Channel": ["Web"], "Outcome": ["Clicked"], "Day": ["2026-01-01"]}
+        working = pl.DataFrame({"Channel": ["Web"], "Outcome": ["Clicked"], "Day": ["2026-01-01"]})
+        ai_config_studio_page._render_report_tile_editor(
+            st.session_state["ai_studio_draft"], working
         )
-        page._render_report_tile_editor(st.session_state["ai_studio_draft"], working)
 
-    at = AppTest.from_function(app, kwargs={"draft": _report_editor_draft()}).run()
+    at = app_test(app, draft=_report_editor_draft()).run()
     at = next(button for button in at.button if button.label == "Delete tile").click().run()
     at = (
         next(button for button in at.button if button.label == "Remove tile from draft")

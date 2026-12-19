@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import datetime as dt
+import fcntl
+import hashlib
 import json
 import math
 import os
 import re
 import tempfile
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -81,6 +84,7 @@ class CheckpointLoadResult:
 
     status: CheckpointStatus
     checkpoint: BuilderCheckpoint | None = None
+    revision: str | None = None
 
 
 def checkpoint_path(workspace: str | Path) -> Path:
@@ -99,6 +103,10 @@ def sanitize_draft_registry(value: Any) -> dict[str, dict[str, Any]]:
         if not isinstance(draft_key, str) or not draft_key or not isinstance(raw_entry, Mapping):
             continue
         if draft_key.startswith("chat:"):
+            continue
+        payload = raw_entry.get("draft_payload")
+        if isinstance(payload, Mapping) and "unfinished_expression" in payload:
+            # Unparsed text cannot be screened as structured configuration.
             continue
         entry: dict[str, Any] = {}
         incomplete = False
@@ -208,9 +216,25 @@ def load_builder_checkpoint(
     now: dt.datetime | None = None,
     retention: dt.timedelta = CHECKPOINT_RETENTION,
 ) -> CheckpointLoadResult:
+    return _load_path(
+        checkpoint_path(workspace),
+        current_catalog_hash=current_catalog_hash,
+        allowed_steps=allowed_steps,
+        now=now,
+        retention=retention,
+    )
+
+
+def _load_path(
+    path: Path,
+    *,
+    current_catalog_hash: str,
+    allowed_steps: Iterable[str] = (),
+    now: dt.datetime | None = None,
+    retention: dt.timedelta = CHECKPOINT_RETENTION,
+) -> CheckpointLoadResult:
     """Load one safe checkpoint and classify catalog reconciliation requirements."""
 
-    path = checkpoint_path(workspace)
     if not path.is_file():
         return CheckpointLoadResult("missing")
     try:
@@ -220,16 +244,99 @@ def load_builder_checkpoint(
         if checkpoint.saved_at > current_time + dt.timedelta(minutes=5):
             raise ValueError("checkpoint timestamp is in the future")
         if current_time - checkpoint.saved_at > retention:
-            discard_builder_checkpoint(workspace)
+            path.unlink(missing_ok=True)
             return CheckpointLoadResult("expired")
     except (OSError, TypeError, ValueError, json.JSONDecodeError):
-        discard_builder_checkpoint(workspace)
+        path.unlink(missing_ok=True)
         return CheckpointLoadResult("invalid")
 
     status: CheckpointStatus = (
         "ready" if checkpoint.base_catalog_hash == current_catalog_hash else "reconciliation"
     )
-    return CheckpointLoadResult(status, checkpoint)
+    return CheckpointLoadResult(status, checkpoint, _revision(path))
+
+
+def _revision(path: Path) -> str:
+    if path.stat().st_size > CHECKPOINT_MAX_BYTES:
+        raise ValueError("checkpoint is oversized")
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+@contextmanager
+def _checkpoint_lock(path: Path) -> Iterator[None]:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.with_suffix(".lock").open("a+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def recovery_candidates(
+    workspace: str | Path, *, current_catalog_hash: str, allowed_steps: Iterable[str]
+) -> list[CheckpointLoadResult]:
+    """Read the current and displaced revisions under the same lock as writers."""
+    path = checkpoint_path(workspace)
+    if not path.parent.is_dir() or not any(path.parent.glob(f"{path.stem}*.json")):
+        return []
+    with _checkpoint_lock(path):
+        siblings = (
+            candidate
+            for candidate in path.parent.glob(f"{path.stem}.*.json")
+            if _HASH_PATTERN.fullmatch(candidate.stem.removeprefix(f"{path.stem}."))
+        )
+        return [
+            _load_path(
+                candidate, current_catalog_hash=current_catalog_hash, allowed_steps=allowed_steps
+            )
+            for candidate in (path, *siblings)
+        ]
+
+
+def sync_session_checkpoint(
+    workspace: str | Path,
+    *,
+    revision: str | None,
+    drafts: Any,
+    current_step: str = "",
+    base_catalog_hash: str = "",
+) -> str | None:
+    """Replace only the calling session's recovery copy.
+
+    The newest copy keeps the legacy filename. Before publishing, retain another
+    session's current file under its content hash. A stale discard is a no-op.
+    """
+    path = checkpoint_path(workspace)
+    if revision is not None and not _HASH_PATTERN.fullmatch(revision):
+        raise ValueError("invalid checkpoint revision")
+    safe = sanitize_draft_registry(drafts)
+    if not safe and not revision:
+        return None
+    with _checkpoint_lock(path):
+        current = _revision(path) if path.is_file() else None
+        owned = path if current == revision else path.with_suffix(f".{revision}.json")
+        if not safe:
+            if owned.is_file() and _revision(owned) == revision:
+                owned.unlink()
+            return None
+        displaced = None
+        if current and current != revision:
+            sibling = path.with_suffix(f".{current}.json")
+            if not sibling.exists():
+                os.link(path, sibling)
+                displaced = sibling
+        try:
+            write_builder_checkpoint(
+                workspace,
+                drafts=safe,
+                current_step=current_step,
+                base_catalog_hash=base_catalog_hash,
+            )
+        except (OSError, ValueError, TypeError):
+            if displaced is not None:
+                displaced.unlink(missing_ok=True)
+            raise
+        if revision and owned != path and owned.is_file() and _revision(owned) == revision:
+            owned.unlink()
+        return _revision(path)
 
 
 def discard_builder_checkpoint(workspace: str | Path) -> None:
@@ -364,7 +471,9 @@ __all__ = [
     "discard_builder_checkpoint",
     "load_builder_checkpoint",
     "read_bounded_json",
+    "recovery_candidates",
     "require_safe_json",
     "sanitize_draft_registry",
+    "sync_session_checkpoint",
     "write_builder_checkpoint",
 ]

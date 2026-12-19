@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Literal, cast
 
-import pandas as pd  # type: ignore[import-untyped]
+import pandas as pd
 import polars as pl
 import streamlit as st
 
@@ -92,7 +92,7 @@ def editor_save_bar(
     tooltip = f"{caption}\n\n{help}" if help else caption
     if placeholder is not None:
         placeholder.empty()
-        return placeholder.button(
+        clicked: bool = placeholder.button(
             label,
             type="primary",
             icon=":material/save:",
@@ -100,6 +100,7 @@ def editor_save_bar(
             disabled=disabled,
             help=tooltip,
         )
+        return clicked
     with st.container(
         horizontal=True,
         horizontal_alignment="right",
@@ -441,7 +442,8 @@ def clear_pinned_editor(editor_key: str) -> None:
 def sync_text_area(key: str, text: str) -> None:
     """Reset a text widget's session value whenever its source text changes."""
     signature_key = f"{key}_signature"
-    if st.session_state.get(signature_key) != text:
+    # Streamlit drops widget keys on unmount but retains the plain signature.
+    if key not in st.session_state or st.session_state.get(signature_key) != text:
         st.session_state[key] = text
         st.session_state[signature_key] = text
 

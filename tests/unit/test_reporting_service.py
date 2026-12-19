@@ -199,4 +199,6 @@ def test_period_dates_parse_daily_and_monthly_labels() -> None:
     assert parse_period_date("2024-05-15") == dt.date(2024, 5, 15)
     assert parse_period_date("2024-05") == dt.date(2024, 5, 1)
     assert parse_period_date("not-a-date") is None
-    assert latest_series_date(pl.DataFrame({"Month": ["2024-01", "2024-03"]})) == dt.date(2024, 3, 1)
+    assert latest_series_date(pl.DataFrame({"Month": ["2024-01", "2024-03"]})) == dt.date(
+        2024, 3, 1
+    )

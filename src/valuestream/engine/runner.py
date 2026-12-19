@@ -18,7 +18,7 @@ from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import TracebackType
-from typing import Literal, TypeAlias, cast
+from typing import Literal, cast
 
 import polars as pl
 import pyarrow as pa
@@ -70,9 +70,9 @@ from valuestream.utils.logger import get_logger
 from valuestream.utils.time import utc_now
 from valuestream.utils.timer import timed
 
-_Processor: TypeAlias = ProcessorRuntime
-_CollectEngine: TypeAlias = Literal["auto", "in-memory", "streaming"]
-_ChunkProgressStatus: TypeAlias = Literal["processing", "recovering", "skipped"]
+type _Processor = ProcessorRuntime
+type _CollectEngine = Literal["auto", "in-memory", "streaming"]
+type _ChunkProgressStatus = Literal["processing", "recovering", "skipped"]
 logger = get_logger(__name__)
 _SUPPORTED_TARGET_GRAINS = grain_levels.SUPPORTED_TARGET_GRAINS
 
@@ -90,7 +90,7 @@ class ChunkProgress:
     files: tuple[Path, ...] = ()
 
 
-ChunkProgressCallback: TypeAlias = Callable[[ChunkProgress], None]
+type ChunkProgressCallback = Callable[[ChunkProgress], None]
 
 
 @dataclass(frozen=True)

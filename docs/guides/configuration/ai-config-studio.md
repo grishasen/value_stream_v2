@@ -141,7 +141,11 @@ authoring capability is equivalent in both tools:
   kind definition, the read-only **Outputs** contract, and the plain-language
   metric review. The agent drafts a short business **Description** for each
   new metric using your requirements and its configured calculation. Review
-  that text here and edit it before applying the draft. Existing descriptions
+  that text here and edit it before applying the draft. When charts share
+  a metric, check that each description identifies the question it answers,
+  the population filter and the displayed units. For an indexed chart,
+  verify the baseline for each series. See [Choosing the engagement chart](../../reference/kpi-recipes.md#choosing-the-engagement-chart).
+  Existing descriptions
   carry forward when an agent update omits the field. An incomplete kind form
   disables the draft update, and a no-op update preserves the exact authored
   definition.
@@ -162,6 +166,8 @@ authoring capability is equivalent in both tools:
 - **Settings** matches the Builder's workspace defaults: the grain options
   include `Week`, grains already present in the draft remain selectable, and
   the update action is gated on at least one grain and a parseable theme YAML.
+  When you reopen the editor, **Theme YAML** is populated from the draft.
+  Updating other settings leaves the draft's theme intact.
 
 The **Suggested Group-By Fields** profile treats source-provided `Day`, `Month`,
 `Quarter`, and `Year` fields as explicit recommended calendar granularities,

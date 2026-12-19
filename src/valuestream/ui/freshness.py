@@ -120,12 +120,7 @@ def _latest_data_date_expr(frame: pl.LazyFrame) -> pl.Expr:
     names = set(frame.collect_schema().names())
     for column in ("Day", "as_of_date"):
         if column in names:
-            return (
-                pl.col(column)
-                .cast(pl.Date, strict=False)
-                .max()
-                .alias("latest_data_date")
-            )
+            return pl.col(column).cast(pl.Date, strict=False).max().alias("latest_data_date")
     return pl.lit(None, dtype=pl.Date).alias("latest_data_date")
 
 
@@ -225,7 +220,7 @@ def latest_run(workspace_path: str | Path, *, source_id: str | None = None) -> d
     with duckdb.connect(str(db_path), read_only=True) as conn:
         row = conn.execute(
             f"""
-            SELECT id, source_id, status, started_at, finished_at, rows_in, rows_kept,
+            SELECT id, source_id, config_hash, status, started_at, finished_at, rows_in, rows_kept,
                    chunks_total, chunks_ok, chunks_failed
             FROM pipeline_runs
             {where}

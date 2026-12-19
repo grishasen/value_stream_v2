@@ -12,17 +12,17 @@ import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import polars as pl
 import pyarrow.parquet as pq
 import pytest
 
+from tests.ui_fixtures import stub_context
 from valuestream.ai import validate_draft_catalog
 from valuestream.config.loader import load
 from valuestream.ui import builder
-from valuestream.ui.pages.ai_config_studio import _apply_draft, _read_workspace_sample
+from valuestream.ui.views.ai_config_studio import _apply_draft, _read_workspace_sample
 
 MIB = 1024 * 1024
 PREVIEW_ROWS = 1_000
@@ -129,7 +129,7 @@ def _preview_profile(
         loaded_current_rss = _current_rss_bytes()
         returned_rows = frame.height
         returned_columns = frame.columns
-        frame_bytes = frame.estimated_size()
+        frame_bytes = int(frame.estimated_size())
         del frame
         gc.collect()
         post_gc_current_rss = _current_rss_bytes()
@@ -261,7 +261,7 @@ def _canonical_authoring_draft() -> dict[str, Any]:
                         "negative_values": ["Impression"],
                     },
                 }
-            ]
+            ],
         },
         "metrics": {"catalog_version": 2, "metrics": metrics},
         "dashboards": {
@@ -278,7 +278,7 @@ def _canonical_authoring_draft() -> dict[str, Any]:
                         }
                     ],
                 }
-            ]
+            ],
         },
     }
 
@@ -334,7 +334,7 @@ def test_canonical_draft_validation_and_apply_are_bounded(
     assert valid, issues
 
     apply_started = time.perf_counter()
-    _apply_draft(SimpleNamespace(workspace=tmp_path), draft)
+    _apply_draft(stub_context(workspace=tmp_path), draft)
     apply_seconds = time.perf_counter() - apply_started
 
     catalog = load(tmp_path)

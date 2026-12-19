@@ -15,7 +15,7 @@ from valuestream.ai.chat import (
     ChatQueryResult,
     DeterministicChatStarter,
 )
-from valuestream.ui.pages import chat
+from valuestream.ui.views import chat
 
 
 class _SessionState(dict):
@@ -163,6 +163,7 @@ def test_render_uses_llm_planner_before_query(monkeypatch: pytest.MonkeyPatch) -
     assert captured["settings"] is settings
     assert captured["prompt"] == "Plot daily CTR by channel"
     assert captured["history"] == []
+    assert isinstance(captured["chat_config"], dict)
     assert "agent_prompt" in captured["chat_config"]
     assert captured["workspace"] == "/tmp/workspace"
     assert captured["intent"] is intent
@@ -401,10 +402,15 @@ def test_chat_narrative_reuses_preflight_before_provider_call(
         "_preflight_chat_provider",
         lambda received: events.append("preflight") if received is settings else None,
     )
+
+    def narrate(received: object, value: object) -> str:
+        events.append("narrate")
+        return "Grounded summary."
+
     monkeypatch.setattr(
         chat,
         "narrate_chat_result",
-        lambda received, value: events.append("narrate") or "Grounded summary.",
+        narrate,
     )
 
     response = chat._maybe_narrate(

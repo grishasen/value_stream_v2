@@ -6,6 +6,7 @@ import polars as pl
 import pytest
 
 from valuestream.config import model
+from valuestream.expr import parser
 from valuestream.query import executor
 
 _CURVE_VALUE = {
@@ -273,7 +274,9 @@ def test_set_op_lookback_days_covers_every_operand_window() -> None:
     # 'last' windows reach back one day less than their duration: 1d is the
     # anchor day itself, so it needs no extra history.
     assert executor._set_op_lookback_days(metric({"last": "1d"}, {"last": "7d"})) == 6
-    assert executor._set_op_lookback_days(metric({"last": "1d"}, {"between": ["-30d", "-1d"]})) == 30
+    assert (
+        executor._set_op_lookback_days(metric({"last": "1d"}, {"between": ["-30d", "-1d"]})) == 30
+    )
     assert executor._set_op_lookback_days(metric({"last": "1d"}, {"between": ["-2w", "-1d"]})) == 14
     assert executor._set_op_lookback_days(metric(None, None)) is None
     assert executor._set_op_lookback_days(metric({"last": "1d"}, None)) is None
@@ -305,7 +308,9 @@ def _curve_metrics() -> dict[str, model.Metric]:
             processor="scores",
             kind="formula",
             depends_on=["FinalAUC", "BaseAUC"],
-            expression={"op": "sub", "args": [{"col": "FinalAUC"}, {"col": "BaseAUC"}]},
+            expression=parser.parse(
+                {"op": "sub", "args": [{"col": "FinalAUC"}, {"col": "BaseAUC"}]}
+            ),
         ),
     }
 

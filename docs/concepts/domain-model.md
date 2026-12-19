@@ -514,7 +514,12 @@ draft registry under workspace `meta/` for seven days. The checkpoint is
 recovery metadata rather than a Catalog entity: it never includes prompts,
 credentials, provider/sample payloads, bytes, or DataFrames, and restore still
 requires current-baseline reconciliation and validation before Apply. Removing
-the final recoverable draft removes the checkpoint.
+the final recoverable draft removes only that session's checkpoint revision.
+Other sessions can recover their own revisions independently. Recipe recovery
+preserves the input choices, including the metric ID, and requires a fresh
+preview. Chat guidance stays in memory during conflict resolution. A source
+run resolves a pending Builder refresh only if its latest status is successful
+and its computation hash matches the current source definition and processors.
 
 | Displayed state | Domain evidence | Permitted transition |
 |---|---|---|

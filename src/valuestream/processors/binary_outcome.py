@@ -64,9 +64,7 @@ class BinaryOutcomeProcessor:
         )
 
         dedup_keys = [
-            key
-            for key in self.config.dedup_keys
-            if key in source.collect_schema().names()
+            key for key in self.config.dedup_keys if key in source.collect_schema().names()
         ]
         if dedup_keys:
             source = source.filter(
@@ -223,5 +221,6 @@ class BinaryOutcomeProcessor:
             else:
                 out = out.with_columns(pl.lit(0).alias(name))
         return out
+
 
 __all__ = ["PROVENANCE_COLUMNS", "BinaryOutcomeProcessor", "ChunkContext"]

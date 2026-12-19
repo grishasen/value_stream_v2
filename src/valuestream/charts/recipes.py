@@ -41,9 +41,7 @@ METRIC_OUTPUT_SELECTABLE_CHARTS = frozenset(
         *METRIC_OWNED_INTENSITY_CHARTS,
     }
 )
-INTERVAL_METRIC_OUTPUT_FIELDS = frozenset(
-    {"metric_output", "lower_output", "upper_output"}
-)
+INTERVAL_METRIC_OUTPUT_FIELDS = frozenset({"metric_output", "lower_output", "upper_output"})
 
 
 CHART_REQUIRED_FIELDS: dict[str, tuple[str, ...]] = {

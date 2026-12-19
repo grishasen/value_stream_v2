@@ -61,7 +61,9 @@ class ScoreDistributionProcessor:
         source = source.filter(
             is_in_values(outcome.column, [*positive_values, *negative_values])
         ).with_columns(is_in_values(outcome.column, positive_values).alias("__vs_positive"))
-        dedup_keys = [key for key in self.config.dedup_keys if key in source.collect_schema().names()]
+        dedup_keys = [
+            key for key in self.config.dedup_keys if key in source.collect_schema().names()
+        ]
         if dedup_keys:
             source = source.filter(
                 pl.col("__vs_positive").cast(pl.Int8)
@@ -187,7 +189,7 @@ class ScoreDistributionProcessor:
                 if spec.recipe == "personalization":
                     required = {"CustomerID", "Name"}
                     function = _personalization_group
-                    inputs = ("CustomerID", "Name")
+                    inputs: tuple[str, ...] = ("CustomerID", "Name")
                 elif spec.recipe == "novelty":
                     required = {"CustomerID", "InteractionID", "Name"}
                     function = _novelty_group

@@ -196,7 +196,11 @@ def _with_export_columns(
 
 def _processor_for_metric(catalog: model.Catalog, metric: model.Metric) -> model.Processor | None:
     return next(
-        (processor for processor in catalog.processors.processors if processor.id == metric.processor),
+        (
+            processor
+            for processor in catalog.processors.processors
+            if processor.id == metric.processor
+        ),
         None,
     )
 

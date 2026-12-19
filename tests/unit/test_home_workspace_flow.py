@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from valuestream.ui.pages import home
+from valuestream.ui.views import home
 
 
 @pytest.fixture

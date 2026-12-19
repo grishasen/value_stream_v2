@@ -94,13 +94,13 @@ from valuestream.ui.instrumentation import (
     record_event,
     start_journey,
 )
+from valuestream.ui.presentation import humanize_identifier
 
 # The Configuration Builder's row editors (filter logic, focused calculated
 # expressions, default values, sketch states) are key-parameterized and page
 # agnostic. Reusing them keeps the Studio functionally equivalent to the
 # Builder without duplicating the widget wiring.
-from valuestream.ui.pages import config_builder
-from valuestream.ui.presentation import humanize_identifier
+from valuestream.ui.views import config_builder
 from valuestream.utils.logger import get_logger
 from valuestream.utils.names import capitalize_fields
 
@@ -348,7 +348,7 @@ def _studio_authoring_workflow() -> AuthoringWorkflow:
         return AuthoringWorkflow.AI_STUDIO
 
 
-def _render_studio(  # noqa: PLR0912, PLR0915
+def _render_studio(  # noqa: PLR0915
     ctx: ValueStreamContext,
     *,
     ai_calls_enabled: bool,
@@ -418,13 +418,7 @@ def _render_studio(  # noqa: PLR0912, PLR0915
     if next_step in steps:
         st.session_state["ai_studio_step"] = next_step
         st.session_state["ai_studio_jump_step"] = next_step
-        current_step = next_step
-    else:
-        current_step = st.session_state.get("ai_studio_step", STEPS[0])
-    current_step = _normalize_studio_step(current_step, steps)
-    if current_step not in steps:
-        current_step = steps[0]
-        st.session_state["ai_studio_step"] = current_step
+    current_step = _normalize_studio_step(st.session_state.get("ai_studio_step"), steps) or steps[0]
     st.session_state["ai_studio_step"] = current_step
     step = _render_studio_step_header(
         current_step,
@@ -446,22 +440,22 @@ def _render_studio(  # noqa: PLR0912, PLR0915
             _render_selected_step(
                 ctx,
                 step,
-                raw_sample,
-                schema_sample,
-                working,
-                approved_fields,
-                preprocessing_error,
+                raw_sample=raw_sample,
+                schema_sample=schema_sample,
+                working=working,
+                approved_fields=approved_fields,
+                preprocessing_error=preprocessing_error,
                 ai_calls_enabled=ai_calls_enabled,
             )
     else:
         _render_selected_step(
             ctx,
             step,
-            raw_sample,
-            schema_sample,
-            working,
-            approved_fields,
-            preprocessing_error,
+            raw_sample=raw_sample,
+            schema_sample=schema_sample,
+            working=working,
+            approved_fields=approved_fields,
+            preprocessing_error=preprocessing_error,
             ai_calls_enabled=ai_calls_enabled,
         )
     _render_studio_step_navigation(step, steps)
@@ -982,12 +976,12 @@ def _phase_status_text(status: str) -> str:
 def _render_selected_step(
     ctx: ValueStreamContext,
     step: str,
+    *,
     raw_sample: pl.DataFrame,
     schema_sample: pl.DataFrame,
     working: pl.DataFrame,
     approved_fields: list[str],
     preprocessing_error: str | None,
-    *,
     ai_calls_enabled: bool = True,
 ) -> None:
     handlers = {
@@ -1018,7 +1012,7 @@ def _render_selected_step(
         13: lambda: _save_export(ctx, working, approved_fields, preprocessing_error),
     }
     index = _studio_step_index(step)
-    handlers.get(index, handlers[0])()
+    handlers.get(index or 0, handlers[0])()
 
 
 def _current_catalog_draft_editor(ctx: ValueStreamContext) -> None:
@@ -1281,16 +1275,21 @@ def _catalog_draft_overview(
             st.code(yaml.safe_dump(section, sort_keys=False), language="yaml")
 
 
+def _dict_or_empty(value: object) -> dict[str, Any]:
+    """Read an optional draft section once, ignoring malformed values."""
+    return value if isinstance(value, dict) else {}
+
+
 def _catalog_approved_fields(draft: dict[str, Any]) -> list[str]:
     fields: list[str] = []
     for source in draft.get("pipelines", {}).get("sources", []) or []:
         if not isinstance(source, dict):
             continue
-        schema = source.get("schema") if isinstance(source.get("schema"), dict) else {}
+        schema = _dict_or_empty(source.get("schema"))
         fields.append(str(schema.get("timestamp_column", "") or ""))
         fields.extend(builder.string_list(schema.get("natural_key")))
         fields.extend(builder.string_list(schema.get("drop_columns")))
-        defaults = source.get("defaults") if isinstance(source.get("defaults"), dict) else {}
+        defaults = _dict_or_empty(source.get("defaults"))
         fields.extend(str(field) for field in defaults)
         for transform in source.get("transforms", []) or []:
             if not isinstance(transform, dict):
@@ -1298,7 +1297,7 @@ def _catalog_approved_fields(draft: dict[str, Any]) -> list[str]:
             fields.extend(_fields_from_catalog_transform(transform))
     for processor in _draft_processor_definitions(draft):
         fields.extend(_processor_dimensions(processor))
-        time_def = processor.get("time") if isinstance(processor.get("time"), dict) else {}
+        time_def = _dict_or_empty(processor.get("time"))
         fields.append(str(time_def.get("property", "") or ""))
         fields.extend(_fields_from_catalog_processor(processor))
     for metric_name, metric_def in _draft_metric_definitions(draft).items():
@@ -1326,9 +1325,9 @@ def _fields_from_catalog_transform(transform: dict[str, Any]) -> list[str]:
 
 def _fields_from_catalog_processor(processor: dict[str, Any]) -> list[str]:
     fields: list[str] = []
-    entities = processor.get("entities") if isinstance(processor.get("entities"), dict) else {}
+    entities = _dict_or_empty(processor.get("entities"))
     fields.append(str(entities.get("subject", "") or ""))
-    outcome = processor.get("outcome") if isinstance(processor.get("outcome"), dict) else {}
+    outcome = _dict_or_empty(processor.get("outcome"))
     fields.append(str(outcome.get("column", "") or ""))
     fields.append(str(processor.get("variant_column", "") or ""))
     fields.extend(builder.string_list(processor.get("properties")))
@@ -1337,7 +1336,7 @@ def _fields_from_catalog_processor(processor: dict[str, Any]) -> list[str]:
         fields.extend(
             str(item.get("column", "") or "") for item in score_properties if isinstance(item, dict)
         )
-    states = processor.get("states") if isinstance(processor.get("states"), dict) else {}
+    states = _dict_or_empty(processor.get("states"))
     for spec in states.values():
         if isinstance(spec, dict):
             fields.append(str(spec.get("source_column", "") or ""))
@@ -1785,7 +1784,7 @@ def _uploaded_sample_bytes(upload: Any) -> bytes:
             "data/ and choose it with Use workspace sample."
         )
     _validate_buffered_preview_size(size, source="Uploads")
-    data = upload.getvalue()
+    data: bytes = upload.getvalue()
     _validate_buffered_preview_size(len(data), source="Uploads")
     return data
 
@@ -2325,7 +2324,7 @@ def _schema_field_selector(
     current = str(st.session_state.get(state_key) or "")
     if current not in options:
         current = ""
-    selected = container.selectbox(
+    selected: str = container.selectbox(
         label,
         options,
         index=options.index(current),
@@ -2868,17 +2867,22 @@ def _ai_draft(  # noqa: PLR0912, PLR0915
                 st.success("Deterministic draft accepted for review.")
         else:
             st.error(f"The deterministic draft has {len(issues)} blocking issue(s).")
-    if ai_calls_enabled and action_col2.button(
-        _ai_retry_label("draft", "Generate AI Draft"),
-        type="primary",
-        disabled=ai_settings is None or not sharing_confirmed,
-        help=(
-            "Configure a LiteLLM model in the sidebar to enable AI generation."
-            if ai_settings is None
-            else "Confirm the AI data-sharing scope above to enable AI generation."
-            if not sharing_confirmed
-            else "Generate a governed draft with the confirmed sharing scope."
-        ),
+    if (
+        ai_calls_enabled
+        and action_col2.button(
+            _ai_retry_label("draft", "Generate AI Draft"),
+            type="primary",
+            disabled=ai_settings is None or not sharing_confirmed,
+            help=(
+                "Configure a LiteLLM model in the sidebar to enable AI generation."
+                if ai_settings is None
+                else "Confirm the AI data-sharing scope above to enable AI generation."
+                if not sharing_confirmed
+                else "Generate a governed draft with the confirmed sharing scope."
+            ),
+        )
+        and ai_settings is not None
+        and sharing_confirmed
     ):
         try:
             with st.status("Generating AI draft", expanded=True) as status:
@@ -3451,15 +3455,19 @@ def _render_workspace_save_bar(
     caption = readiness.apply_disabled_reason
     st.caption(f"Apply status: {caption}")
 
-    if components.editor_save_bar(
-        key="ai_studio_workspace_save",
-        caption=caption,
-        label="Applied" if published else "Apply to workspace",
-        disabled=not readiness.apply_ready,
-        help=(
-            "Writes the reviewed catalog revision only. Running source data is a separate, "
-            "explicit action on the final step."
-        ),
+    if (
+        components.editor_save_bar(
+            key="ai_studio_workspace_save",
+            caption=caption,
+            label="Applied" if published else "Apply to workspace",
+            disabled=not readiness.apply_ready,
+            help=(
+                "Writes the reviewed catalog revision only. Running source data is a separate, "
+                "explicit action on the final step."
+            ),
+        )
+        and readiness.apply_ready
+        and isinstance(draft, dict)
     ):
         try:
             requires_data_run = _draft_requires_data_run(ctx, draft)
@@ -3772,7 +3780,7 @@ def _render_processor_parameter_editor(
         ).strip()
         config_builder._render_processor_kind_guide(kind)
 
-        time_def = processor_def.get("time") if isinstance(processor_def.get("time"), dict) else {}
+        time_def = _dict_or_empty(processor_def.get("time"))
         time_col, grain_col = st.columns(2, gap="xsmall", vertical_alignment="bottom")
         with time_col:
             time_column = forms.select_or_text(
@@ -3784,9 +3792,9 @@ def _render_processor_parameter_editor(
             )
         grain_label = grain_col.selectbox(
             "Base Grain",
-            list(forms.PROCESSOR_GRAIN_OPTIONS),
+            forms.PROCESSOR_GRAIN_OPTIONS,
             index=builder.option_index(
-                list(forms.PROCESSOR_GRAIN_OPTIONS),
+                forms.PROCESSOR_GRAIN_OPTIONS,
                 builder.display_grain(time_def.get("grain") or "summary"),
             ),
             key=f"{key_prefix}_grain",
@@ -3856,9 +3864,7 @@ def _render_processor_parameter_editor(
         cleaned_dedup_keys = builder.dedupe(
             [str(value).strip() for value in dedup_keys if str(value).strip()]
         )
-        time_calendar = (
-            time_def.get("calendar") if isinstance(time_def.get("calendar"), dict) else {}
-        )
+        time_calendar = _dict_or_empty(time_def.get("calendar"))
         group_by_fields = _processor_group_by_fields(processor_def, kind, kind_fields, group_by)
         edited_processor = {
             **_without_empty(
@@ -4368,7 +4374,7 @@ def _draft_metric_choice_label(draft: dict[str, Any], metric_name: str) -> str:
         return metric_name
     processor = str(metric_def.get("processor", "") or "unknown")
     kind = str(metric_def.get("kind", "") or "unknown")
-    display = metric_def.get("display") if isinstance(metric_def.get("display"), dict) else {}
+    display = _dict_or_empty(metric_def.get("display"))
     label = str(display.get("label") or "").strip()
     if label:
         return f"{label} — {metric_name} · {processor} · {builder.metric_kind_label(kind)}"
@@ -4692,9 +4698,7 @@ def _render_metric_parameter_editor(draft: dict[str, Any]) -> None:  # noqa: PLR
             "Outputs",
             value=", ".join(metric_outputs),
             disabled=True,
-            key=(
-                f"{key_prefix}_outputs_" f"{builder.widget_key_fragment('|'.join(metric_outputs))}"
-            ),
+            key=(f"{key_prefix}_outputs_{builder.widget_key_fragment('|'.join(metric_outputs))}"),
             help=(
                 "Read-only columns produced by this metric. Report controls that consume "
                 "a metric output can select only from this list."
@@ -4788,7 +4792,7 @@ def _metric_kind_parameter_fields(
 ) -> dict[str, Any] | None:
     processor = _draft_processor_by_id(draft, source)
     roles = processor.get("variant_role_map", {})
-    keys_def = processor.get("keys") if isinstance(processor.get("keys"), dict) else {}
+    keys_def = _dict_or_empty(processor.get("keys"))
     ctx = forms.MetricFormContext(
         state_options=lambda types: _draft_state_options(draft, source, state_types=set(types)),
         digest_pairs=_draft_digest_pair_options(draft, source),
@@ -5002,17 +5006,21 @@ def _ai_reports(
     ai_settings = _current_ai_settings()
     sharing_confirmed = _ai_data_sharing_confirmed(approved_fields)
     action_col1, action_col2 = st.columns([0.3, 0.7], vertical_alignment="center")
-    if action_col1.button(
-        _ai_retry_label("reports", "Refresh Reports From Metrics"),
-        type="primary",
-        disabled=ai_settings is None or not sharing_confirmed,
-        help=(
-            "Configure a LiteLLM model in the sidebar to enable AI report refresh."
-            if ai_settings is None
-            else "Confirm the AI data-sharing scope above to enable AI report refresh."
-            if not sharing_confirmed
-            else "Refresh reports with the confirmed sharing scope."
-        ),
+    if (
+        action_col1.button(
+            _ai_retry_label("reports", "Refresh Reports From Metrics"),
+            type="primary",
+            disabled=ai_settings is None or not sharing_confirmed,
+            help=(
+                "Configure a LiteLLM model in the sidebar to enable AI report refresh."
+                if ai_settings is None
+                else "Confirm the AI data-sharing scope above to enable AI report refresh."
+                if not sharing_confirmed
+                else "Refresh reports with the confirmed sharing scope."
+            ),
+        )
+        and ai_settings is not None
+        and sharing_confirmed
     ):
         try:
             with st.status("Refreshing reports", expanded=True) as status:
@@ -5106,7 +5114,7 @@ def _deterministic_dashboards_from_metrics(
                 fields=fields,
             )
         )
-    dashboards = draft.get("dashboards") if isinstance(draft.get("dashboards"), dict) else {}
+    dashboards = _dict_or_empty(draft.get("dashboards"))
     dashboard_title = "Builder Overview"
     page_title = "Metrics"
     dashboard_id = builder.stable_catalog_id(dashboard_title, fallback="dashboard")
@@ -5327,7 +5335,7 @@ def _first_time_field(
     working: pl.DataFrame,
     approved_fields: list[str],
 ) -> str:
-    time_def = processor.get("time") if isinstance(processor.get("time"), dict) else {}
+    time_def = _dict_or_empty(processor.get("time"))
     time_property = str(time_def.get("property", "") or "")
     group_by = _processor_dimensions(processor)
     available_calendar = builder.calendar_dimensions_for_grain(time_def.get("grain"))
@@ -6176,9 +6184,7 @@ def _chat_settings_review(draft: dict[str, Any]) -> None:
     """Builder-parity chat guidance editing scoped to the draft's ai.yaml settings."""
 
     updated = copy.deepcopy(draft)
-    chat_config = (
-        updated.get("chat_with_data") if isinstance(updated.get("chat_with_data"), dict) else {}
-    )
+    chat_config = _dict_or_empty(updated.get("chat_with_data"))
     agent_prompt = str(chat_config.get("agent_prompt") or DEFAULT_CHAT_AGENT_PROMPT)
     dataset_descriptions = {
         str(key): str(value)
@@ -6484,7 +6490,8 @@ def _render_pending_draft_review() -> None:  # noqa: PLR0912, PLR0915
                 st.caption("YAML before and after")
                 st.code(_pending_change_yaml(included_patches), language="yaml")
 
-    reviewed, merge_issues = (None, ())
+    reviewed: dict[str, Any] | None = None
+    merge_issues: tuple[str, ...] = ()
     if individual_review and accepted_bundles:
         reviewed, merge_issues = merge_selected_draft_patch_bundles(
             base,
@@ -6507,10 +6514,15 @@ def _render_pending_draft_review() -> None:  # noqa: PLR0912, PLR0915
         with st.expander("Validation details", expanded=False):
             for issue in merge_issues:
                 st.write(f"- {issue}")
-    if individual_review and st.button(
-        "Accept selected bundles",
-        type="primary",
-        disabled=reviewed is None or not accepted_bundles,
+    if (
+        individual_review
+        and st.button(
+            "Accept selected bundles",
+            type="primary",
+            disabled=reviewed is None or not accepted_bundles,
+        )
+        and reviewed is not None
+        and accepted_bundles
     ):
         _accept_pending_bundles(
             reviewed,
@@ -6689,17 +6701,21 @@ def _render_ai_repair_panel(
         cols[0].metric("Validation Issues", len(issues))
         cols[1].metric("AI Available", "Yes" if ai_settings else "No")
         action_col1, action_col2 = st.columns([0.32, 0.68], vertical_alignment="center")
-        if action_col1.button(
-            _ai_retry_label("repair", "Generate AI Repair"),
-            type="primary",
-            disabled=ai_settings is None or not sharing_confirmed,
-            help=(
-                "Configure a LiteLLM model in the sidebar to enable AI repair."
-                if ai_settings is None
-                else "Confirm the AI data-sharing scope above to enable AI repair."
-                if not sharing_confirmed
-                else "Generate a repair with the confirmed sharing scope."
-            ),
+        if (
+            action_col1.button(
+                _ai_retry_label("repair", "Generate AI Repair"),
+                type="primary",
+                disabled=ai_settings is None or not sharing_confirmed,
+                help=(
+                    "Configure a LiteLLM model in the sidebar to enable AI repair."
+                    if ai_settings is None
+                    else "Confirm the AI data-sharing scope above to enable AI repair."
+                    if not sharing_confirmed
+                    else "Generate a repair with the confirmed sharing scope."
+                ),
+            )
+            and ai_settings is not None
+            and sharing_confirmed
         ):
             try:
                 with st.status("Generating repair", expanded=True) as status:
@@ -6851,7 +6867,7 @@ def _handle_copilot_message(
     accepted_draft = st.session_state.get("ai_studio_draft")
     draft = (
         pending_draft
-        if read_only
+        if isinstance(pending_draft, dict)
         else accepted_draft
         if isinstance(accepted_draft, dict)
         else _build_draft_catalog(working, approved_fields)
@@ -8508,6 +8524,8 @@ def _clear_schema_widget_state() -> None:
         "ai_studio_filter_rows_formula_input",
     )
     for key in list(st.session_state.keys()):
+        if not isinstance(key, str):
+            continue
         if key in schema_widget_bases or any(
             key.startswith(f"{base}_") for base in schema_widget_bases
         ):
@@ -8534,6 +8552,8 @@ def _clear_preprocessing_widget_state(sections: set[str]) -> None:
         base for section in sections for base in section_widget_bases.get(section, ())
     )
     for key in list(st.session_state.keys()):
+        if not isinstance(key, str):
+            continue
         if key in widget_bases or any(key.startswith(f"{base}_") for base in widget_bases):
             st.session_state.pop(key, None)
 

@@ -100,7 +100,16 @@ def calibration_from_digests(
         neg_in_bin = neg_weight * max(0.0, cdf_neg_right - cdf_neg_left)
         total = pos_in_bin + neg_in_bin
         bins.append((left + right) / 2)
-        predicted.append(_bin_predicted(positive, negative, left, right, pos_in_bin, neg_in_bin))
+        predicted.append(
+            _bin_predicted(
+                positive,
+                negative,
+                left=left,
+                right=right,
+                pos_in_bin=pos_in_bin,
+                neg_in_bin=neg_in_bin,
+            )
+        )
         observed.append(pos_in_bin / total if total > 0 else 0.0)
     return CalibrationResult(tuple(bins), tuple(predicted), tuple(observed))
 
@@ -108,6 +117,7 @@ def calibration_from_digests(
 def _bin_predicted(
     positive: bytes | bytearray | memoryview | None,
     negative: bytes | bytearray | memoryview | None,
+    *,
     left: float,
     right: float,
     pos_in_bin: float,

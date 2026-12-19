@@ -12,7 +12,7 @@ from valuestream.ai import chat as ai_chat
 from valuestream.ai.chat import ChatIntentPlanningError
 from valuestream.ai.studio import AICallSettings
 from valuestream.config.loader import load
-from valuestream.ui.pages import chat as chat_page
+from valuestream.ui.views import chat as chat_page
 
 
 @pytest.mark.unit

@@ -15,7 +15,7 @@ from valuestream.ui.instrumentation import (
     record_event,
     start_journey,
 )
-from valuestream.ui.pages import ai_config_studio, config_builder
+from valuestream.ui.views import ai_config_studio, config_builder
 
 _MODE_KEY = "build_authoring_mode"
 

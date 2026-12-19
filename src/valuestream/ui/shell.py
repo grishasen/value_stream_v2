@@ -13,7 +13,8 @@ import streamlit as st
 from valuestream.ui.context import ValueStreamContext
 from valuestream.ui.feature_flags import authoring_v2_enabled
 from valuestream.ui.instrumentation import abandon_active_journey, workflow_from_handoff
-from valuestream.ui.pages import (
+from valuestream.ui.theme import apply_app_chrome_tuning, init_plotly_theme
+from valuestream.ui.views import (
     ai_config_studio,
     build,
     catalog,
@@ -24,7 +25,6 @@ from valuestream.ui.pages import (
     ops,
     reports,
 )
-from valuestream.ui.theme import apply_app_chrome_tuning, init_plotly_theme
 
 
 @dataclass(frozen=True)
@@ -226,14 +226,15 @@ def _render_sidebar_links(
         expander_key = f"nav_section_{_url_path(section)}_{_url_path(active_section)}"
         with st.expander(section, expanded=section == active_section, key=expander_key):
             for page in section_pages:
-                container = st
+                make_container = st.container
                 if page.indent:
                     # Children of a section landing page read as a submenu:
                     # a spacer column insets the link and its highlight pill.
-                    _, container = st.columns([0.08, 0.92], gap="small")
+                    _, column = st.columns([0.08, 0.92], gap="small")
+                    make_container = column.container
                 state = "active" if page.title == selected_title else "idle"
                 nav_key = f"vs_nav_{state}_{_url_path(section)}_{_url_path(page.title)}"
-                with container.container(key=nav_key):
+                with make_container(key=nav_key):
                     st.page_link(
                         page_lookup[(section, page.title)],
                         label=page.title,

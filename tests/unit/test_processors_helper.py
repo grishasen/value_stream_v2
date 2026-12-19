@@ -31,9 +31,7 @@ def test_merge_state_frame_combines_pooled_variance() -> None:
     )
     specs = {
         "X_Count": _state({"type": "count"}),
-        "X_Mean": _state(
-            {"type": "pooled_mean", "source_column": "X", "weight": "X_Count"}
-        ),
+        "X_Mean": _state({"type": "pooled_mean", "source_column": "X", "weight": "X_Count"}),
         "X_Var": _state(
             {
                 "type": "pooled_variance",
@@ -111,9 +109,7 @@ def test_compact_state_frame_preserves_singleton_pooled_state_semantics() -> Non
     )
     specs = {
         "Count": _state({"type": "count"}),
-        "X_Mean": _state(
-            {"type": "pooled_mean", "source_column": "X", "weight": "Count"}
-        ),
+        "X_Mean": _state({"type": "pooled_mean", "source_column": "X", "weight": "Count"}),
         "X_Var": _state(
             {
                 "type": "pooled_variance",
@@ -224,9 +220,7 @@ def test_topk_native_string_cast_preserves_original_sketch_stream() -> None:
             "category": ["Web", "Web", "Web", "Mobile", "Mobile", None],
         }
     )
-    spec = _state(
-        {"type": "topk", "source_column": "category", "lg_max_map_size": 10}
-    )
+    spec = _state({"type": "topk", "source_column": "category", "lg_max_map_size": 10})
     expression, metadata = p3.sketch_build_expr(
         "categories",
         spec,
@@ -251,9 +245,7 @@ def test_topk_native_string_cast_preserves_original_sketch_stream() -> None:
 def test_topk_native_string_cast_preserves_over_capacity_update_order() -> None:
     values = [f"k{(index * 17) % 40}" for index in range(371)]
     frame = pl.DataFrame({"g": ["A"] * len(values), "category": values})
-    spec = _state(
-        {"type": "topk", "source_column": "category", "lg_max_map_size": 3}
-    )
+    spec = _state({"type": "topk", "source_column": "category", "lg_max_map_size": 3})
     expression, metadata = p3.sketch_build_expr(
         "categories",
         spec,
@@ -273,9 +265,7 @@ def test_topk_native_string_cast_preserves_over_capacity_update_order() -> None:
 @pytest.mark.unit
 def test_topk_keeps_per_value_python_string_fallback_when_native_cast_is_not_exact() -> None:
     frame = pl.DataFrame({"g": ["A", "A"], "value": [0.0, -0.0]})
-    spec = _state(
-        {"type": "topk", "source_column": "value", "lg_max_map_size": 10}
-    )
+    spec = _state({"type": "topk", "source_column": "value", "lg_max_map_size": 10})
     expression, metadata = p3.sketch_build_expr(
         "values",
         spec,

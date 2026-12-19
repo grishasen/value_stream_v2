@@ -136,8 +136,13 @@ class TestFatWorkspace:
         # actually carry the outcome filter that narrows them.
         clicked_actions = processors["engagement"].states["ClickedActions_cpc"]
         clicked_customers = processors["audience"].states["ClickedCustomers_theta"]
+        assert isinstance(clicked_actions, model.CpcState)
+        assert isinstance(clicked_customers, model.ThetaState)
         assert clicked_actions.where is not None
         assert clicked_customers.where is not None
+        assert isinstance(metrics["ActionsClicked"], model.ApproxDistinctCountMetric)
+        assert isinstance(metrics["ActionsDelivered"], model.ApproxDistinctCountMetric)
+        assert isinstance(metrics["RepeatClickers30d"], model.SetOpMetric)
         assert metrics["ActionsClicked"].state == "ClickedActions_cpc"
         assert metrics["ActionsDelivered"].state == "DeliveredActions_cpc"
         assert {operand.state for operand in metrics["RepeatClickers30d"].operands} == {
@@ -168,10 +173,11 @@ class TestFatWorkspace:
             "observations": "Explore_Count",
         }
         material = processors["exploration"].states["MaterialExploredUp_Count"]
+        assert isinstance(material, model.CountState)
         assert material.where is not None
-        assert material.where.model_dump(mode="json", by_alias=True)["args"][1]["args"][1][
-            "args"
-        ][1] == {"lit": 0.1}
+        assert material.where.model_dump(mode="json", by_alias=True)["args"][1]["args"][1]["args"][
+            1
+        ] == {"lit": 0.1}
 
     def test_business_report_pages_are_present(self) -> None:
         catalog = load(FAT_WS)
@@ -214,9 +220,7 @@ class TestFatWorkspace:
     def test_adaptive_diagnostics_are_fixed_to_valid_populations(self) -> None:
         catalog = load(FAT_WS)
         pages = {
-            page.id: page
-            for dashboard in catalog.dashboards.dashboards
-            for page in dashboard.pages
+            page.id: page for dashboard in catalog.dashboards.dashboards for page in dashboard.pages
         }
         adaptive = pages["exploration_and_evidence"]
         tiles = {tile.id: tile for tile in adaptive.tiles}
@@ -237,12 +241,9 @@ class TestFatWorkspace:
             "model_maturity_trend",
         }
         assert all(
-            tiles[tile_id].filters == {"ModelControlGroup": ["Test"]}
-            for tile_id in test_tiles
+            tiles[tile_id].filters == {"ModelControlGroup": ["Test"]} for tile_id in test_tiles
         )
-        assert tiles["band_calibration_model"].filters == {
-            "ModelControlGroup": ["Control"]
-        }
+        assert tiles["band_calibration_model"].filters == {"ModelControlGroup": ["Control"]}
         assert {filter_.field for filter_ in adaptive.filters} == {
             "Channel",
             "Issue",
@@ -258,13 +259,11 @@ class TestFatWorkspace:
         treatment_age = next(
             transform
             for transform in source.transforms
-            if isinstance(transform, model.DeriveColumn)
-            and transform.output == "TreatmentAgeDays"
+            if isinstance(transform, model.DeriveColumn) and transform.output == "TreatmentAgeDays"
         )
         assert isinstance(treatment_age.expression, expr_ast.OpCast)
         assert not any(
-            isinstance(transform, model.DeriveColumn)
-            and transform.output == "ActionAgeDays"
+            isinstance(transform, model.DeriveColumn) and transform.output == "ActionAgeDays"
             for transform in source.transforms
         )
 
@@ -293,14 +292,15 @@ class TestFatWorkspace:
         convergence_tiles = [
             tile for tile in adaptive.tiles if tile.id.startswith("convergence_curve_")
         ]
-        assert {tile.x for tile in convergence_tiles} == {"TreatmentAgeDays"}
+        assert convergence_tiles
+        for tile in convergence_tiles:
+            assert isinstance(tile, (model.LineTile, model.BarTile))
+            assert tile.x == "TreatmentAgeDays"
 
     def test_corrected_business_names_and_action_metric_are_used(self) -> None:
         catalog = load(FAT_WS)
         pages = {
-            page.id: page
-            for dashboard in catalog.dashboards.dashboards
-            for page in dashboard.pages
+            page.id: page for dashboard in catalog.dashboards.dashboards for page in dashboard.pages
         }
 
         actions = pages["engagement_actions"]
@@ -402,14 +402,12 @@ class TestErrorPaths:
                             "kind": "wibble",
                             "states": {},
                         }
-                    ]
+                    ],
                 }
             )
         )
         (catalog_dir / "metrics.yaml").write_text("catalog_version: 2\nmetrics: {}\n")
-        (catalog_dir / "dashboards.yaml").write_text(
-            "catalog_version: 2\ndashboards: []\n"
-        )
+        (catalog_dir / "dashboards.yaml").write_text("catalog_version: 2\ndashboards: []\n")
         with pytest.raises(CatalogLoadError):
             load(tmp_path)
 
@@ -434,7 +432,6 @@ class TestErrorPaths:
         catalog = model.Catalog.model_validate(
             {
                 "pipelines": {
-                    "catalog_version": 2,
                     "catalog_version": 2,
                     "workspace": "semantic",
                     "sources": [
@@ -473,7 +470,7 @@ class TestErrorPaths:
                                 "negative_values": [0],
                             },
                         }
-                    ]
+                    ],
                 },
                 "metrics": {
                     "catalog_version": 2,
@@ -487,7 +484,7 @@ class TestErrorPaths:
                                 "den": {"col": "Count"},
                             },
                         }
-                    }
+                    },
                 },
                 "dashboards": {"catalog_version": 2, "dashboards": []},
             }
@@ -533,7 +530,7 @@ class TestErrorPaths:
                                 "negative_values": ["Impression"],
                             },
                         }
-                    ]
+                    ],
                 },
                 "metrics": {
                     "catalog_version": 2,
@@ -543,7 +540,7 @@ class TestErrorPaths:
                             "kind": "approx_distinct_count",
                             "state": "Missing_hll",
                         }
-                    }
+                    },
                 },
                 "dashboards": {"catalog_version": 2, "dashboards": []},
             }
@@ -591,7 +588,7 @@ class TestErrorPaths:
                                 }
                             },
                         }
-                    ]
+                    ],
                 },
                 "metrics": {
                     "catalog_version": 2,
@@ -601,7 +598,7 @@ class TestErrorPaths:
                             "kind": "approx_distinct_count",
                             "state": "Audience_theta",
                         }
-                    }
+                    },
                 },
                 "dashboards": {"catalog_version": 2, "dashboards": []},
             }
@@ -641,7 +638,7 @@ class TestErrorPaths:
                                 }
                             },
                         }
-                    ]
+                    ],
                 },
                 "metrics": {
                     "catalog_version": 2,
@@ -652,7 +649,7 @@ class TestErrorPaths:
                             "state": "ResponseTime_Count",
                             "quantile": 0.95,
                         }
-                    }
+                    },
                 },
                 "dashboards": {"catalog_version": 2, "dashboards": []},
             }
@@ -716,7 +713,7 @@ class TestErrorPaths:
                                 },
                             ],
                         }
-                    ]
+                    ],
                 },
                 "metrics": {
                     "catalog_version": 2,
@@ -727,7 +724,7 @@ class TestErrorPaths:
                             "from_state": "Impression",
                             "to_state": "Conversion",
                         }
-                    }
+                    },
                 },
                 "dashboards": {"catalog_version": 2, "dashboards": []},
             }
@@ -810,7 +807,7 @@ class TestErrorPaths:
                                 "negative_values": ["Impression"],
                             },
                         }
-                    ]
+                    ],
                 },
                 "metrics": {"catalog_version": 2, "metrics": {}},
                 "dashboards": {"catalog_version": 2, "dashboards": []},
@@ -896,7 +893,7 @@ class TestErrorPaths:
                                 "negative_values": ["Impression"],
                             },
                         },
-                    ]
+                    ],
                 },
                 "metrics": {
                     "catalog_version": 2,
@@ -913,7 +910,7 @@ class TestErrorPaths:
                             "depends_on": ["A"],
                             "expression": {"col": "A"},
                         },
-                    }
+                    },
                 },
                 "dashboards": {"catalog_version": 2, "dashboards": []},
             }
@@ -960,7 +957,7 @@ class TestErrorPaths:
                                 "negative_values": ["Impression"],
                             },
                         }
-                    ]
+                    ],
                 },
                 "metrics": {
                     "catalog_version": 2,
@@ -972,7 +969,7 @@ class TestErrorPaths:
                             "test_role": "Test",
                             "control_role": "Control",
                         }
-                    }
+                    },
                 },
                 "dashboards": {"catalog_version": 2, "dashboards": []},
             }
@@ -986,6 +983,7 @@ class TestErrorPaths:
             for issue in result.issues
         )
 
+
 # ---------------------------------------------------------------------------
 # Schema-on-disk parity.
 # ---------------------------------------------------------------------------
@@ -996,7 +994,6 @@ def test_validator_accepts_explicit_variant_column_in_group_by() -> None:
     catalog = model.Catalog.model_validate(
         {
             "pipelines": {
-                "catalog_version": 2,
                 "catalog_version": 2,
                 "workspace": "duplicate_variant",
                 "sources": [
@@ -1023,7 +1020,7 @@ def test_validator_accepts_explicit_variant_column_in_group_by() -> None:
                         },
                         "variant_column": "ModelControlGroup",
                     }
-                ]
+                ],
             },
             "metrics": {"catalog_version": 2, "metrics": {}},
             "dashboards": {"catalog_version": 2, "dashboards": []},
@@ -1129,7 +1126,7 @@ def test_validator_accepts_boxplot_without_axes_for_distribution_metrics() -> No
                             },
                         },
                     }
-                ]
+                ],
             },
             "metrics": {
                 "catalog_version": 2,
@@ -1144,7 +1141,7 @@ def test_validator_accepts_boxplot_without_axes_for_distribution_metrics() -> No
                         "kind": "formula",
                         "expression": {"col": "Propensity_Count"},
                     },
-                }
+                },
             },
             "dashboards": {
                 "catalog_version": 2,
@@ -1174,7 +1171,7 @@ def test_validator_accepts_boxplot_without_axes_for_distribution_metrics() -> No
                             }
                         ],
                     }
-                ]
+                ],
             },
         }
     )

@@ -73,8 +73,12 @@ def test_rfm_helper_adds_segment_columns() -> None:
     assert out["rfm_segment"].to_list() == [
         rfm.segment_name(code) for code in out["rfm_seg"].to_list()
     ]
-    assert out["rfm_score"].min() >= 1.0
-    assert out["rfm_score"].max() <= 4.0
+    minimum = out["rfm_score"].min()
+    maximum = out["rfm_score"].max()
+    assert isinstance(minimum, (float, int))
+    assert minimum >= 1.0
+    assert isinstance(maximum, (float, int))
+    assert maximum <= 4.0
 
 
 @pytest.mark.unit

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 from pathlib import Path
+from typing import Any, TypedDict
 
 import duckdb
 import polars as pl
@@ -28,7 +29,14 @@ from valuestream.store.processor_state import (
 )
 
 CONFIG_HASH = "a" * 64
-PATH_IDENTITY = {
+
+
+class _PathIdentity(TypedDict):
+    source_id: str
+    processor_id: str
+
+
+PATH_IDENTITY: _PathIdentity = {
     "source_id": "ih/source",
     "processor_id": "frequency response",
 }
@@ -37,7 +45,7 @@ HISTORY_SPEC = HistoryProjectionSpec(
 )
 
 
-def _contacts(*, customer_dtype: pl.DataType = pl.String) -> pl.DataFrame:
+def _contacts(*, customer_dtype: pl.DataType | type[pl.DataType] = pl.String) -> pl.DataFrame:
     return pl.DataFrame(
         {
             "CustomerID": pl.Series(
@@ -180,7 +188,7 @@ def test_stage_current_uses_arrow_stream_and_keeps_complete_temp_payload(
     calls: list[dict[str, object]] = []
     original_collect_batches = pl.LazyFrame.collect_batches
 
-    def track_collect_batches(self: pl.LazyFrame, **kwargs: object):
+    def track_collect_batches(self: pl.LazyFrame, **kwargs: Any):
         calls.append(kwargs)
         result = original_collect_batches(self, **kwargs)
         assert hasattr(result, "__arrow_c_stream__")
@@ -674,12 +682,13 @@ def test_history_schema_promotes_non_customer_columns_across_chunks(tmp_path: Pa
     with _rolling(tmp_path, history_projection=history_projection) as checkpoint:
         _stage_and_commit(checkpoint, "2026-07-28", _fingerprint(1), first)
         _stage_and_commit(checkpoint, "2026-07-29", _fingerprint(2), second)
-        schema = pl.from_arrow(
+        frame = pl.from_arrow(
             checkpoint.connection.sql(
                 f'SELECT "ActionName" FROM "{HISTORY_TABLE}" LIMIT 0'
             ).to_arrow_table()
-        ).schema
-        assert schema["ActionName"] == pl.Int64
+        )
+        assert isinstance(frame, pl.DataFrame)
+        assert frame.schema["ActionName"] == pl.Int64
 
         replacement = "__valuestream_checkpoint_history_retyped"
         checkpoint.connection.execute(f'CREATE TEMP TABLE "{replacement}" (blocked INTEGER)')
@@ -794,10 +803,9 @@ def test_empty_null_customer_day_does_not_lock_dynamic_history_type(
             _fingerprint(2),
             _contacts(customer_dtype=customer_type),
         )
-        assert (
-            checkpoint.connection.execute(f'SELECT count(*) FROM "{HISTORY_TABLE}"').fetchone()[0]
-            == 4
-        )
+        assert checkpoint.connection.execute(
+            f'SELECT count(*) FROM "{HISTORY_TABLE}"'
+        ).fetchone() == (4,)
 
 
 @pytest.mark.unit

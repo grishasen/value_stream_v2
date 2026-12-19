@@ -26,6 +26,7 @@ the public contract and unknown or retired fields fail validation.
 
 from __future__ import annotations
 
+import builtins
 from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal
@@ -353,7 +354,7 @@ class ProcessorTime(_StrictModel):
     grain: Literal["hourly", "daily", "weekly", "monthly", "quarterly", "yearly", "summary"]
     calendar: ProcessorCalendar = Field(default_factory=ProcessorCalendar)
 
-    @property
+    @builtins.property
     def column(self) -> str:
         """Internal ingestion name for the configured timestamp property."""
 
@@ -633,7 +634,7 @@ class _ProcessorBase(_StrictModel):
     @property
     def aggregation_levels(self) -> dict[str, str]:
         base_grain = self.time.grain
-        levels = {base_grain: base_grain}
+        levels: dict[str, str] = {base_grain: base_grain}
         if base_grain != "summary":
             levels["summary"] = (
                 "monthly" if base_grain in {"hourly", "daily", "weekly", "monthly"} else base_grain
@@ -1336,34 +1337,20 @@ class PageFilterSpec(_StrictModel):
     control: Literal["multiselect", "selectbox", "text"] = "multiselect"
 
 
+TimePreset = Literal[
+    "last_7_days", "last_30_days", "last_90_days", "year_to_date", "custom", "all_time"
+]
+
+
+def _default_time_presets() -> list[TimePreset]:
+    return ["last_30_days", "last_90_days", "year_to_date", "all_time"]
+
+
 class TimeFilterSpec(_StrictModel):
     """Available and default time-range presets for one dashboard page."""
 
-    default: Literal[
-        "last_7_days",
-        "last_30_days",
-        "last_90_days",
-        "year_to_date",
-        "custom",
-        "all_time",
-    ] = "all_time"
-    presets: list[
-        Literal[
-            "last_7_days",
-            "last_30_days",
-            "last_90_days",
-            "year_to_date",
-            "custom",
-            "all_time",
-        ]
-    ] = Field(
-        default_factory=lambda: [
-            "last_30_days",
-            "last_90_days",
-            "year_to_date",
-            "all_time",
-        ]
-    )
+    default: TimePreset = "all_time"
+    presets: list[TimePreset] = Field(default_factory=_default_time_presets)
 
     @model_validator(mode="after")
     def _default_must_be_available(self) -> TimeFilterSpec:

@@ -5,8 +5,11 @@ from __future__ import annotations
 import copy
 import json
 
+import polars as pl
 import pytest
+import streamlit as st
 
+from tests.ui_fixtures import app_test
 from valuestream.ai import (
     apply_draft_operations,
     draft_patches,
@@ -23,8 +26,8 @@ from valuestream.ai.copilot import (
     merge_selected_draft_patch_bundles,
     remap_operation_field_names,
 )
-from valuestream.ui.pages import ai_config_studio as ai_config_studio_page
-from valuestream.ui.pages.ai_config_studio import (
+from valuestream.ui.views import ai_config_studio as ai_config_studio_page
+from valuestream.ui.views.ai_config_studio import (
     DETERMINISTIC_STEPS,
     STEPS,
     STUDIO_PHASES,
@@ -2825,7 +2828,6 @@ def test_copilot_heading_names_step_without_repeating_ai(step: str, heading: str
 def test_copilot_panel_holds_operations_in_pending_review(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from streamlit.testing.v1 import AppTest
 
     def fake_call_litellm(settings: object, prompt: str, **kwargs: object) -> str:
         if prompt == "Reply with READY.":
@@ -2841,20 +2843,15 @@ def test_copilot_panel_holds_operations_in_pending_review(
     monkeypatch.setattr(ai_config_studio_page, "call_litellm", fake_call_litellm)
 
     def app(draft: dict) -> None:
-        import polars as pl
-        import streamlit as st
-
-        from valuestream.ui.pages import ai_config_studio as page
-
-        st.session_state[page.AI_CALLS_ENABLED_STATE_KEY] = True
+        st.session_state[ai_config_studio_page.AI_CALLS_ENABLED_STATE_KEY] = True
         st.session_state["ai_studio_ai_model"] = "openai/gpt-test"
         st.session_state["ai_studio_api_key"] = "test-key"
         st.session_state["ai_studio_draft"] = draft
         st.session_state.setdefault("ai_studio_pending_draft", None)
         working = pl.DataFrame({"Channel": ["Web", "Mobile"]})
-        page._render_copilot_panel("9. Metrics", working, ["Channel"])
+        ai_config_studio_page._render_copilot_panel("9. Metrics", working, ["Channel"])
 
-    at = AppTest.from_function(app, kwargs={"draft": _base_draft()}).run()
+    at = app_test(app, draft=_base_draft()).run()
 
     assert not at.exception
     headings = [str(markdown.value) for markdown in at.markdown]
@@ -2874,7 +2871,6 @@ def test_copilot_panel_holds_operations_in_pending_review(
 
 @pytest.mark.unit
 def test_pending_copilot_details_include_change_table_and_yaml() -> None:
-    from streamlit.testing.v1 import AppTest
 
     base = _base_draft()
     pending, _ = apply_draft_operations(
@@ -2893,21 +2889,14 @@ def test_pending_copilot_details_include_change_table_and_yaml() -> None:
     )
 
     def app(base_draft: dict, pending_draft: dict) -> None:
-        import streamlit as st
-
-        from valuestream.ui.pages import ai_config_studio as page
-
-        st.session_state[page.AI_CALLS_ENABLED_STATE_KEY] = True
+        st.session_state[ai_config_studio_page.AI_CALLS_ENABLED_STATE_KEY] = True
         st.session_state["ai_studio_draft"] = base_draft
         st.session_state["ai_studio_pending_draft"] = pending_draft
         st.session_state["ai_studio_pending_base_draft"] = base_draft
         st.session_state["ai_studio_pending_kind"] = "copilot"
-        page._render_pending_draft_review()
+        ai_config_studio_page._render_pending_draft_review()
 
-    at = AppTest.from_function(
-        app,
-        kwargs={"base_draft": base, "pending_draft": pending},
-    ).run()
+    at = app_test(app, base_draft=base, pending_draft=pending).run()
 
     assert not at.exception
     assert len(at.dataframe) == 1
@@ -2934,7 +2923,6 @@ def test_pending_copilot_details_include_change_table_and_yaml() -> None:
 def test_copilot_accepts_effective_filter_after_rename_capitalize(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from streamlit.testing.v1 import AppTest
 
     calls: list[str] = []
 
@@ -2951,15 +2939,10 @@ def test_copilot_accepts_effective_filter_after_rename_capitalize(
     monkeypatch.setattr(ai_config_studio_page, "call_litellm", fake_call_litellm)
 
     def app(draft: dict) -> None:
-        import polars as pl
-        import streamlit as st
-
-        from valuestream.ui.pages import ai_config_studio as page
-
         raw_fields = ["pyChannel", "pyCustomerID", "pxOutcomeTime", "pyOutcome"]
         effective_fields = ["Channel", "CustomerID", "OutcomeTime", "Outcome"]
-        st.session_state[page.AI_CALLS_ENABLED_STATE_KEY] = True
-        st.session_state[page.AI_STUDIO_RENAME_CAPITALIZE_STATE_KEY] = True
+        st.session_state[ai_config_studio_page.AI_CALLS_ENABLED_STATE_KEY] = True
+        st.session_state[ai_config_studio_page.AI_STUDIO_RENAME_CAPITALIZE_STATE_KEY] = True
         st.session_state["ai_studio_source_id"] = "ih"
         st.session_state["ai_studio_raw_schema_columns"] = raw_fields
         st.session_state["ai_studio_effective_schema_columns"] = effective_fields
@@ -2967,13 +2950,13 @@ def test_copilot_accepts_effective_filter_after_rename_capitalize(
         st.session_state["ai_studio_api_key"] = "test-key"
         st.session_state["ai_studio_draft"] = draft
         st.session_state.setdefault("ai_studio_pending_draft", None)
-        page._render_copilot_panel(
+        ai_config_studio_page._render_copilot_panel(
             "4. Filters",
             pl.DataFrame({field: ["value"] for field in effective_fields}),
             effective_fields,
         )
 
-    at = AppTest.from_function(app, kwargs={"draft": _rename_capitalize_draft()}).run()
+    at = app_test(app, draft=_rename_capitalize_draft()).run()
     at.chat_input[0].set_value("Filter Channel to Web.").run()
 
     assert not at.exception
@@ -2997,7 +2980,6 @@ def test_copilot_accepts_effective_filter_after_rename_capitalize(
 def test_copilot_blocks_provider_call_for_stale_source_naming_contract(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from streamlit.testing.v1 import AppTest
 
     calls: list[str] = []
 
@@ -3008,26 +2990,21 @@ def test_copilot_blocks_provider_call_for_stale_source_naming_contract(
     monkeypatch.setattr(ai_config_studio_page, "call_litellm", fake_call)
 
     def app(draft: dict) -> None:
-        import polars as pl
-        import streamlit as st
-
-        from valuestream.ui.pages import ai_config_studio as page
-
-        st.session_state[page.AI_CALLS_ENABLED_STATE_KEY] = True
-        st.session_state[page.AI_STUDIO_RENAME_CAPITALIZE_STATE_KEY] = True
+        st.session_state[ai_config_studio_page.AI_CALLS_ENABLED_STATE_KEY] = True
+        st.session_state[ai_config_studio_page.AI_STUDIO_RENAME_CAPITALIZE_STATE_KEY] = True
         st.session_state["ai_studio_source_id"] = "ih"
         st.session_state["ai_studio_effective_schema_columns"] = ["Channel", "OutcomeTime"]
         st.session_state["ai_studio_ai_model"] = "openai/gpt-test"
         st.session_state["ai_studio_api_key"] = "test-key"
         st.session_state["ai_studio_draft"] = draft
         st.session_state.setdefault("ai_studio_pending_draft", None)
-        page._render_copilot_panel(
+        ai_config_studio_page._render_copilot_panel(
             "4. Filters",
             pl.DataFrame({"Channel": ["Web"], "OutcomeTime": ["2026-01-01"]}),
             ["Channel", "OutcomeTime"],
         )
 
-    at = AppTest.from_function(app, kwargs={"draft": _base_draft()}).run()
+    at = app_test(app, draft=_base_draft()).run()
     at.chat_input[0].set_value("Filter Channel to Web.").run()
 
     assert not at.exception
@@ -3041,7 +3018,6 @@ def test_copilot_blocks_provider_call_for_stale_source_naming_contract(
 def test_copilot_permission_error_names_model_and_preserves_last_prompt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from streamlit.testing.v1 import AppTest
 
     def denied_call(*args: object, **kwargs: object) -> str:
         raise RuntimeError("OpenAIException - You have insufficient permissions for this operation")
@@ -3049,23 +3025,18 @@ def test_copilot_permission_error_names_model_and_preserves_last_prompt(
     monkeypatch.setattr(ai_config_studio_page, "call_litellm", denied_call)
 
     def app(draft: dict) -> None:
-        import polars as pl
-        import streamlit as st
-
-        from valuestream.ui.pages import ai_config_studio as page
-
-        st.session_state[page.AI_CALLS_ENABLED_STATE_KEY] = True
+        st.session_state[ai_config_studio_page.AI_CALLS_ENABLED_STATE_KEY] = True
         st.session_state["ai_studio_ai_model"] = "gpt-unavailable"
         st.session_state["ai_studio_api_key"] = "test-key"
         st.session_state["ai_studio_draft"] = draft
         st.session_state.setdefault("ai_studio_pending_draft", None)
-        page._render_copilot_panel(
+        ai_config_studio_page._render_copilot_panel(
             "3. Defaults",
             pl.DataFrame({"Channel": ["Web"]}),
             ["Channel"],
         )
 
-    at = AppTest.from_function(app, kwargs={"draft": _base_draft()}).run()
+    at = app_test(app, draft=_base_draft()).run()
     at.chat_input[0].set_value("Set ModelControlGroup to Test.").run()
 
     assert not at.exception
@@ -3078,7 +3049,6 @@ def test_copilot_permission_error_names_model_and_preserves_last_prompt(
 
 @pytest.mark.unit
 def test_accepting_preprocessing_patches_syncs_all_source_editors() -> None:
-    from streamlit.testing.v1 import AppTest
 
     base = _base_draft()
     pending, _ = apply_draft_operations(
@@ -3105,23 +3075,16 @@ def test_accepting_preprocessing_patches_syncs_all_source_editors() -> None:
     )
 
     def app(base_draft: dict, pending_draft: dict) -> None:
-        import streamlit as st
-
-        from valuestream.ui.pages import ai_config_studio as page
-
-        st.session_state[page.AI_CALLS_ENABLED_STATE_KEY] = True
+        st.session_state[ai_config_studio_page.AI_CALLS_ENABLED_STATE_KEY] = True
         st.session_state.setdefault("ai_studio_source_id", "ih")
         st.session_state.setdefault("ai_studio_draft", base_draft)
         st.session_state.setdefault("ai_studio_pending_draft", pending_draft)
         st.session_state.setdefault("ai_studio_pending_base_draft", base_draft)
         st.session_state.setdefault("ai_studio_pending_kind", "copilot")
-        page._consume_preprocessing_editor_sync()
-        page._render_pending_draft_review()
+        ai_config_studio_page._consume_preprocessing_editor_sync()
+        ai_config_studio_page._render_pending_draft_review()
 
-    at = AppTest.from_function(
-        app,
-        kwargs={"base_draft": base, "pending_draft": pending},
-    ).run()
+    at = app_test(app, base_draft=base, pending_draft=pending).run()
     at = next(button for button in at.button if button.label == "Review individually").click().run()
     for index, checkbox in enumerate(at.checkbox):
         if checkbox.label == "Accept this complete bundle":
@@ -3157,7 +3120,6 @@ def test_accepting_preprocessing_patches_syncs_all_source_editors() -> None:
 
 @pytest.mark.unit
 def test_accepting_source_naming_bundle_syncs_all_preprocessing_editors() -> None:
-    from streamlit.testing.v1 import AppTest
 
     base = _base_draft()
     pending = copy.deepcopy(base)
@@ -3177,12 +3139,8 @@ def test_accepting_source_naming_bundle_syncs_all_preprocessing_editors() -> Non
     ]
 
     def app(base_draft: dict, pending_draft: dict) -> None:
-        import streamlit as st
-
-        from valuestream.ui.pages import ai_config_studio as page
-
-        st.session_state[page.AI_CALLS_ENABLED_STATE_KEY] = True
-        st.session_state[page.AI_STUDIO_RENAME_CAPITALIZE_STATE_KEY] = True
+        st.session_state[ai_config_studio_page.AI_CALLS_ENABLED_STATE_KEY] = True
+        st.session_state[ai_config_studio_page.AI_STUDIO_RENAME_CAPITALIZE_STATE_KEY] = True
         st.session_state.setdefault("ai_studio_source_id", "ih")
         effective_fields = ["Channel", "CustomerID", "Outcome", "OutcomeTime"]
         st.session_state.setdefault("ai_studio_effective_schema_columns", effective_fields)
@@ -3191,14 +3149,11 @@ def test_accepting_source_naming_bundle_syncs_all_preprocessing_editors() -> Non
         st.session_state.setdefault("ai_studio_pending_draft", pending_draft)
         st.session_state.setdefault("ai_studio_pending_base_draft", base_draft)
         st.session_state.setdefault("ai_studio_pending_kind", "deterministic draft")
-        page._consume_preprocessing_editor_sync()
+        ai_config_studio_page._consume_preprocessing_editor_sync()
         if st.session_state.get("ai_studio_pending_draft") is not None:
-            page._render_pending_draft_review()
+            ai_config_studio_page._render_pending_draft_review()
 
-    at = AppTest.from_function(
-        app,
-        kwargs={"base_draft": base, "pending_draft": pending},
-    ).run()
+    at = app_test(app, base_draft=base, pending_draft=pending).run()
     at = next(button for button in at.button if button.label == "Review individually").click().run()
     bundle_checkbox = next(
         checkbox for checkbox in at.checkbox if checkbox.label == "Accept this complete bundle"
@@ -3227,7 +3182,6 @@ def test_accepting_source_naming_bundle_syncs_all_preprocessing_editors() -> Non
 def test_copilot_panel_renders_clarifying_question_options(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from streamlit.testing.v1 import AppTest
 
     def fake_call_litellm(settings: object, prompt: str, **kwargs: object) -> str:
         if prompt == "Reply with READY.":
@@ -3240,20 +3194,15 @@ def test_copilot_panel_renders_clarifying_question_options(
     monkeypatch.setattr(ai_config_studio_page, "call_litellm", fake_call_litellm)
 
     def app(draft: dict) -> None:
-        import polars as pl
-        import streamlit as st
-
-        from valuestream.ui.pages import ai_config_studio as page
-
-        st.session_state[page.AI_CALLS_ENABLED_STATE_KEY] = True
+        st.session_state[ai_config_studio_page.AI_CALLS_ENABLED_STATE_KEY] = True
         st.session_state["ai_studio_ai_model"] = "openai/gpt-test"
         st.session_state["ai_studio_api_key"] = "test-key"
         st.session_state["ai_studio_draft"] = draft
         st.session_state.setdefault("ai_studio_pending_draft", None)
         working = pl.DataFrame({"Channel": ["Web", "Mobile"]})
-        page._render_copilot_panel("9. Metrics", working, ["Channel"])
+        ai_config_studio_page._render_copilot_panel("9. Metrics", working, ["Channel"])
 
-    at = AppTest.from_function(app, kwargs={"draft": _base_draft()}).run()
+    at = app_test(app, draft=_base_draft()).run()
     at.chat_input[0].set_value("Add a trend metric.").run()
 
     assert not at.exception
@@ -3273,7 +3222,6 @@ def test_copilot_panel_renders_clarifying_question_options(
 def test_copilot_question_before_first_draft_does_not_accept_baseline(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from streamlit.testing.v1 import AppTest
 
     monkeypatch.setattr(
         ai_config_studio_page,
@@ -3289,23 +3237,18 @@ def test_copilot_question_before_first_draft_does_not_accept_baseline(
     )
 
     def app() -> None:
-        import polars as pl
-        import streamlit as st
-
-        from valuestream.ui.pages import ai_config_studio as page
-
-        st.session_state[page.AI_CALLS_ENABLED_STATE_KEY] = True
+        st.session_state[ai_config_studio_page.AI_CALLS_ENABLED_STATE_KEY] = True
         st.session_state["ai_studio_ai_model"] = "openai/gpt-test"
         st.session_state["ai_studio_api_key"] = "test-key"
         st.session_state.setdefault("ai_studio_draft", None)
         st.session_state.setdefault("ai_studio_pending_draft", None)
-        page._render_copilot_panel(
+        ai_config_studio_page._render_copilot_panel(
             "9. Metrics",
             pl.DataFrame({"Channel": ["Web"]}),
             ["Channel"],
         )
 
-    at = AppTest.from_function(app).run()
+    at = app_test(app).run()
     at.chat_input[0].set_value("What happens on this step?").run()
 
     assert not at.exception
@@ -3317,7 +3260,6 @@ def test_copilot_question_before_first_draft_does_not_accept_baseline(
 def test_pending_review_allows_read_only_copilot_and_preserves_pending(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from streamlit.testing.v1 import AppTest
 
     prompts: list[str] = []
 
@@ -3345,28 +3287,20 @@ def test_pending_review_allows_read_only_copilot_and_preserves_pending(
     )
 
     def app(base_draft: dict, pending_draft: dict) -> None:
-        import polars as pl
-        import streamlit as st
-
-        from valuestream.ui.pages import ai_config_studio as page
-
-        st.session_state[page.AI_CALLS_ENABLED_STATE_KEY] = True
+        st.session_state[ai_config_studio_page.AI_CALLS_ENABLED_STATE_KEY] = True
         st.session_state["ai_studio_ai_model"] = "openai/gpt-test"
         st.session_state["ai_studio_api_key"] = "test-key"
         st.session_state["ai_studio_draft"] = base_draft
         st.session_state["ai_studio_pending_draft"] = pending_draft
         st.session_state["ai_studio_pending_base_draft"] = base_draft
         st.session_state["ai_studio_pending_kind"] = "revision"
-        page._render_copilot_panel(
+        ai_config_studio_page._render_copilot_panel(
             "9. Metrics",
             pl.DataFrame({"Channel": ["Web"]}),
             ["Channel"],
         )
 
-    at = AppTest.from_function(
-        app,
-        kwargs={"base_draft": base, "pending_draft": pending},
-    ).run()
+    at = app_test(app, base_draft=base, pending_draft=pending).run()
 
     assert not at.exception
     assert not at.chat_input[0].disabled
@@ -3384,27 +3318,21 @@ def test_pending_review_allows_read_only_copilot_and_preserves_pending(
 
 @pytest.mark.unit
 def test_new_sample_identity_resets_draft_and_copilot_with_same_columns() -> None:
-    from streamlit.testing.v1 import AppTest
 
     def app(draft: dict) -> None:
-        import polars as pl
-        import streamlit as st
-
-        from valuestream.ui.pages import ai_config_studio as page
-
         frame = pl.DataFrame({"Channel": ["Web"]})
         st.session_state.setdefault("ai_studio_sample_identity", "first-file")
         st.session_state.setdefault("ai_studio_user_goals", "Keep this requirement")
-        page._initialize_state(frame)
+        ai_config_studio_page._initialize_state(frame)
         if st.button("Switch sample"):
             st.session_state["ai_studio_draft"] = draft
             st.session_state["ai_studio_copilot_history"] = [
                 {"role": "user", "content": "Old sample question"}
             ]
             st.session_state["ai_studio_sample_identity"] = "second-file"
-            page._initialize_state(frame)
+            ai_config_studio_page._initialize_state(frame)
 
-    at = AppTest.from_function(app, kwargs={"draft": _base_draft()}).run()
+    at = app_test(app, draft=_base_draft()).run()
     next(button for button in at.button if button.label == "Switch sample").click().run()
 
     assert not at.exception
@@ -3415,35 +3343,21 @@ def test_new_sample_identity_resets_draft_and_copilot_with_same_columns() -> Non
 
 @pytest.mark.unit
 def test_phase_statuses_require_explicit_review_before_publish() -> None:
-    from streamlit.testing.v1 import AppTest
 
     def app(draft: dict, reviewed: bool, published: bool) -> None:
-        import streamlit as st
-
-        from valuestream.ui.pages import ai_config_studio as page
-
         st.session_state["ai_studio_draft"] = draft
         st.session_state["ai_studio_pending_draft"] = None
         st.session_state["ai_studio_reviewed_signature"] = (
-            page._draft_signature(draft) if reviewed else ""
+            ai_config_studio_page._draft_signature(draft) if reviewed else ""
         )
         st.session_state["ai_studio_published_signature"] = (
-            page._draft_signature(draft) if published else ""
+            ai_config_studio_page._draft_signature(draft) if published else ""
         )
-        st.session_state["phase_statuses"] = page._phase_statuses(["Channel"])
+        st.session_state["phase_statuses"] = ai_config_studio_page._phase_statuses(["Channel"])
 
-    unreviewed = AppTest.from_function(
-        app,
-        kwargs={"draft": _base_draft(), "reviewed": False, "published": False},
-    ).run()
-    reviewed = AppTest.from_function(
-        app,
-        kwargs={"draft": _base_draft(), "reviewed": True, "published": False},
-    ).run()
-    published = AppTest.from_function(
-        app,
-        kwargs={"draft": _base_draft(), "reviewed": True, "published": True},
-    ).run()
+    unreviewed = app_test(app, draft=_base_draft(), reviewed=False, published=False).run()
+    reviewed = app_test(app, draft=_base_draft(), reviewed=True, published=False).run()
+    published = app_test(app, draft=_base_draft(), reviewed=True, published=True).run()
 
     assert unreviewed.session_state["phase_statuses"]["Review"] == "attention"
     assert unreviewed.session_state["phase_statuses"]["Apply"] == "empty"

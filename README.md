@@ -45,13 +45,15 @@ families for those sources, and broad business KPI/report coverage. See its
 uv run ruff check .
 uv run ruff format --check .
 uv run python scripts/mypy_gate.py
+uv run mypy
 uv run pytest -m "not bench and not slow"
 uv run mkdocs build --strict
 ```
 
-Mypy analyzes all source modules against an exact reviewed diagnostic baseline.
-When an intentional typing fix changes that set, review the diff and refresh it
-with `uv run python scripts/mypy_gate.py --update`.
+Install all test dependencies with `uv sync --all-extras` before running
+these checks. The mypy gate compares diagnostics in `src` against
+`mypy-baseline.txt`. The reviewed baseline is empty, so any source error fails
+the gate. Run `uv run mypy` to check both `src` and `tests` using `mypy.ini`.
 
 ## License
 

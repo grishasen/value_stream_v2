@@ -21,7 +21,7 @@ from mcp.client.session import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.types import ReadResourceRequestParams, Request, RequestParams, TextResourceContents
-from pydantic import TypeAdapter
+from pydantic import BaseModel
 
 from valuestream.config.loader import load
 from valuestream.engine.runner import run_workspace
@@ -325,11 +325,17 @@ async def test_skill_discovery_and_bound_template(tmp_path: Path, transport: str
         discovery = client.discover_result
         assert discovery is not None
         assert "io.modelcontextprotocol/skills" in (discovery.capabilities.extensions or {})
-        result_type = TypeAdapter(dict[str, Any])
+
+        class SkillList(BaseModel):
+            skills: list[dict[str, Any]]
+
+        class SkillLookup(BaseModel):
+            skill: dict[str, Any]
+
         listing = await client.send_request(
-            Request(method="skills/list", params=RequestParams()), result_type
+            Request(method="skills/list", params=RequestParams()), SkillList
         )
-        entries = {item["frontmatter"]["name"]: item for item in listing["skills"]}
+        entries = {item["frontmatter"]["name"]: item for item in listing.skills}
         assert set(entries) == {"valuestream-analytics", "valuestream-catalog-authoring"}
         name = "valuestream-catalog-authoring"
         entry = entries[name]
@@ -337,9 +343,9 @@ async def test_skill_discovery_and_bound_template(tmp_path: Path, transport: str
             Request[ReadResourceRequestParams, str](
                 method="skills/get", params=ReadResourceRequestParams(uri=entry["uri"])
             ),
-            result_type,
+            SkillLookup,
         )
-        assert lookup["skill"] == entry
+        assert lookup.skill == entry
         resource = await client.read_resource(entry["uri"])
         text = resource.contents[0]
         assert isinstance(text, TextResourceContents)
@@ -577,8 +583,8 @@ async def _exercise_ctr_edit(
             "CTR_by_channel_issue",
         }
         sample = frame.head(1000)
-        clicks = sample["pyOutcome"].eq("Clicked").sum()
-        impressions = sample["pyOutcome"].eq("Impression").sum()
+        clicks = sample["pyOutcome"].to_list().count("Clicked")
+        impressions = sample["pyOutcome"].to_list().count("Impression")
         assert focused["sample"] == {
             "status": "ok",
             "sample_rows": sample.height,
@@ -612,6 +618,7 @@ async def _exercise_ctr_edit(
             labels = frame.filter(
                 (pl.col("pyChannel") == row["pyChannel"]) & (pl.col("pyIssue") == row["pyIssue"])
             )["pyOutcome"]
-            den = labels.eq("Impression").sum()
-            assert row["CTR"] == pytest.approx(labels.eq("Clicked").sum() / den if den else 0)
+            outcomes = labels.to_list()
+            den = outcomes.count("Impression")
+            assert row["CTR"] == pytest.approx(outcomes.count("Clicked") / den if den else 0)
         assert result["rows"]

@@ -96,15 +96,15 @@ def clean_rebuild(
                 )
 
             for source_id in selected:
-                result = _run_source_locked(
+                run = _run_source_locked(
                     workspace,
                     source_id,
                     force=True,
                     parallel=parallel,
                     progress_callback=progress_callback,
                 )
-                runs.append(result)
-                _require_complete_run(workspace, result, runs=tuple(runs))
+                runs.append(run)
+                _require_complete_run(workspace, run, runs=tuple(runs))
 
             current_catalog = load(workspace)
             _require_valid_catalog(current_catalog)

@@ -753,12 +753,17 @@ recipes:
 
   - id: contact_policy.engagement_rate_by_impressions
     version: 1
-    title: Engagement rate by number of impressions
+    title: Overall engagement rate by impression frequency
     domain: Contact policy
-    summary: Share of positive outcomes after the 1st, 2nd, 3rd, ... impression of the same action to the same customer in a fixed trailing window.
+    summary: >-
+      What percentage of impressions received a positive response at each impression number?
+      This view includes all customers, even those who already responded to the same action
+      within the trailing window. Each impression counts once. For fatigue or frequency caps,
+      examine first responses separately.
     business_questions:
-      - After how many impressions of the same action does the response fall so far that the action should stop being shown?
-      - How does the response to the first and second ranked action inside a placement change with repeated impressions?
+      - What is the engagement rate on the fifth impression across all customers?
+      - How does engagement vary by channel or placement at the same impression number?
+      - Among customers with no earlier response in the window, how does engagement change with repeated impressions?
     tags: [ contact-policy, number-of-impressions, engagement, fatigue, approximation ]
     maturity: reviewed
     processor_kinds: [ frequency_response ]
@@ -784,8 +789,14 @@ recipes:
     metric:
       processor: ${processor_id}
       kind: formula
-      description: Use for engagement after the Nth exposure. Group by the processor's exposure
-        bucket and divide positive impressions by positive plus negative impressions in each bucket.
+      description: >-
+        For engagement by impression number, divide positive impressions by positive plus negative
+        impressions in each frequency bucket. Count the same action for the same customer within
+        the configured scope and trailing window. For absolute rates by frequency, include all
+        customers. For fatigue or frequency caps, filter PriorPositive=false if available and
+        check impression counts. Otherwise the first-response population cannot be isolated.
+        For ambiguous questions about repeat exposure, explain both views when available.
+        The metric returns a rate. An indexed chart sets each series' initial rate to 100.
         Use the overall response rate for an unqualified engagement-rate question.
       display:
         label: Engagement rate
@@ -804,7 +815,13 @@ recipes:
       calculation: Positives / (Positives + Negatives)
       accuracy: approximate
       algorithm: Safe division over mergeable fixed-window frequency-response counts.
-      caveat: ExposureBucket counts every impression of the same action to the same customer inside the processor's scope_by fields over the trailing window, including the current one; report filters do not recompute it. ScopeRank is the action's rank among the decision's shown actions inside that scope. Customers who already responded are re-shown more often, so split by PriorPositive before reading a decline as fatigue. The curve is observational, not a causal estimate of wearout.
+      caveat: >-
+        ExposureBucket includes the current impression within the processor's scope_by fields
+        and trailing window. The sequence is fixed at ingestion and report filters do not recompute it.
+        ScopeRank is the action's position within that
+        scope. Repeat responses can mask a drop in first responses. PriorPositive=false
+        excludes earlier responses in the window and allows a response on this impression.
+        The curve is observational, not a causal estimate of wearout.
     report: { chart: line, placement: content, x: ExposureBucket }
 
   - id: contact_policy.repeat_impression_share

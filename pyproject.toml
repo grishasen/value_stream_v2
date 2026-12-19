@@ -60,6 +60,7 @@ dev = [
     "types-jsonschema>=4.22",
     "fastapi>=0.115",
     "httpx2",
+    "pandas-stubs>=3.1.2.261202",
 ]
 
 [project.scripts]

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import datetime as dt
+import inspect
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,6 +16,7 @@ from plotly.graph_objects import Figure  # type: ignore[import-untyped]
 from pydantic import ValidationError
 
 import valuestream.ui.freshness as freshness_module
+from tests.ui_fixtures import stub_context
 from valuestream.charts import render_chart
 from valuestream.config import model
 from valuestream.config.canonical import processor_computation_hash
@@ -28,6 +30,7 @@ from valuestream.query import AggregateNotReadyError
 from valuestream.store.parquet import write_aggregate, write_aggregate_with_receipts
 from valuestream.ui import builder
 from valuestream.ui import data as ui_data
+from valuestream.ui.components import MetricItem
 from valuestream.ui.context import ValueStreamContext, load_context
 from valuestream.ui.data import (
     FilterCapability,
@@ -40,14 +43,15 @@ from valuestream.ui.data import (
     query_tile,
 )
 from valuestream.ui.freshness import Freshness, metric_freshness
-from valuestream.ui.pages import reports as reports_page
-from valuestream.ui.pages.ai_config_studio import _natural_key_fields
-from valuestream.ui.pages.config_builder import (
+from valuestream.ui.presentation import resolve_tile_presentation
+from valuestream.ui.views import reports as reports_page
+from valuestream.ui.views.ai_config_studio import _natural_key_fields
+from valuestream.ui.views.config_builder import (
     _new_processor_template,
     _source_field_options,
     _state_rows,
 )
-from valuestream.ui.pages.reports import (
+from valuestream.ui.views.reports import (
     ADVANCED_COLOR_SCALES,
     ADVANCED_FIELD_CONTROLS,
     REPORT_CHART_HEIGHT_FALLBACK_PX,
@@ -72,7 +76,6 @@ from valuestream.ui.pages.reports import (
     _tile_help_text,
     _tile_value_columns,
 )
-from valuestream.ui.presentation import resolve_tile_presentation
 
 
 @pytest.fixture(autouse=True)
@@ -331,6 +334,7 @@ def test_query_tile_joins_combo_secondary_metric_on_shared_dimensions(
     def fake_query_metric(*args: object, **kwargs: object) -> pl.DataFrame:
         metric_name = str(args[1])
         calls.append(metric_name)
+        assert isinstance(kwargs["group_by"], (list, tuple))
         group_bys.append(list(kwargs["group_by"]))
         values = [0.2, 0.3] if metric_name == "CTR" else [100, 150]
         return pl.DataFrame(
@@ -362,11 +366,11 @@ def test_query_tile_joins_combo_secondary_metric_on_shared_dimensions(
     assert _advanced_field_options(
         catalog,
         "CTR",
-        "combo",
-        "secondary_metric",
-        {},
-        {},
-        ["", "Day", "Channel", "Count"],
+        chart_kind="combo",
+        field_name="secondary_metric",
+        seed={},
+        selected_fields={},
+        field_options=["", "Day", "Channel", "Count"],
     ) == ["", "Impressions"]
 
 
@@ -389,11 +393,11 @@ def test_reports_interval_value_and_error_controls_offer_only_metric_outputs() -
         options = _advanced_field_options(
             catalog,
             "DefaultBannerLift",
-            "interval",
-            field_name,
-            {},
-            {},
-            all_fields,
+            chart_kind="interval",
+            field_name=field_name,
+            seed={},
+            selected_fields={},
+            field_options=all_fields,
         )
         assert options == (expected if field_name == "metric_output" else ["", *expected])
 
@@ -706,13 +710,15 @@ def test_parse_filter_text() -> None:
 def test_filter_options_stop_at_first_compatible_non_kpi_plot(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    tiles = [
-        SimpleNamespace(id="summary", metric="SummaryCTR", placement="kpi_strip"),
-        SimpleNamespace(id="first_plot", metric="PlotCTR", placement="content"),
-        SimpleNamespace(id="later_plot", metric="LaterCTR", placement="content"),
+    tiles: list[model.Tile] = [
+        model.ScalarTile(
+            chart="kpi_card", title="KPI", id="summary", metric="SummaryCTR", placement="kpi_strip"
+        ),
+        model.BarTile(chart="bar", title="CTR", id="first_plot", metric="PlotCTR", x="Channel"),
+        model.BarTile(chart="bar", title="CTR", id="later_plot", metric="LaterCTR", x="Channel"),
     ]
     ctx = _filter_option_context(tiles)
-    page = SimpleNamespace(tiles=tiles)
+    page = model.DashboardPage(id="report", title="Report", tiles=tiles)
     capability = _filter_capability(*(tile.id for tile in tiles))
     queried_metrics: list[str] = []
 
@@ -740,12 +746,14 @@ def test_filter_options_fall_back_when_first_plot_has_no_values(
     monkeypatch: pytest.MonkeyPatch,
     first_result: str,
 ) -> None:
-    tiles = [
-        SimpleNamespace(id="first_plot", metric="FirstCTR", placement="content"),
-        SimpleNamespace(id="fallback_plot", metric="FallbackCTR", placement="content"),
+    tiles: list[model.Tile] = [
+        model.BarTile(chart="bar", title="CTR", id="first_plot", metric="FirstCTR", x="Channel"),
+        model.BarTile(
+            chart="bar", title="CTR", id="fallback_plot", metric="FallbackCTR", x="Channel"
+        ),
     ]
     ctx = _filter_option_context(tiles)
-    page = SimpleNamespace(tiles=tiles)
+    page = model.DashboardPage(id="report", title="Report", tiles=tiles)
     capability = _filter_capability(*(tile.id for tile in tiles))
     queried_metrics: list[str] = []
 
@@ -796,8 +804,8 @@ def test_choice_filter_controls_accept_custom_values_without_suggestions(
     filters: dict[str, object] = {}
 
     reports_page._filter_control(
-        SimpleNamespace(),
-        SimpleNamespace(id="report", tiles=[]),
+        stub_context(),
+        model.DashboardPage(id="report", title="Report", tiles=[]),
         capability,
         filters,
     )
@@ -890,7 +898,7 @@ def test_report_table_renders_with_native_streamlit_dataframe() -> None:
     from streamlit.testing.v1 import AppTest  # noqa: PLC0415 - test-only dependency
 
     def app(rows) -> None:
-        from valuestream.ui.pages.reports import (  # noqa: PLC0415
+        from valuestream.ui.views.reports import (  # noqa: PLC0415
             _render_report_table,
         )
 
@@ -937,7 +945,7 @@ def test_report_filter_chip_deselection_clears_filter_state() -> None:
         # script, so the imports must live inside it.
         import streamlit as st  # noqa: PLC0415
 
-        from valuestream.ui.pages import reports  # noqa: PLC0415
+        from valuestream.ui.views import reports  # noqa: PLC0415
 
         class FakePage:
             id = "exec_summary"
@@ -957,7 +965,7 @@ def test_report_filter_chip_deselection_clears_filter_state() -> None:
     assert [caption.value for caption in at.caption] == ["All time · no filters"]
 
     at.multiselect[0].set_value(["Web"]).run()
-    chips = at.get("button_group")[0]
+    chips = at.button_group[0]
     assert chips.value == ["Channel: Web"]
 
     chips.set_value([]).run()
@@ -976,7 +984,7 @@ def test_report_time_chip_names_preset_and_clears_via_callback() -> None:
 
         import streamlit as st  # noqa: PLC0415
 
-        from valuestream.ui.pages import reports  # noqa: PLC0415
+        from valuestream.ui.views import reports  # noqa: PLC0415
 
         class FakeTimeFilter:
             default = "last_90_days"
@@ -1023,7 +1031,7 @@ def test_report_time_chip_names_preset_and_clears_via_callback() -> None:
 
     at.button[0].click().run()
 
-    assert at.get("button_group")[0].value == "all_time"
+    assert at.button_group[0].value == "all_time"
     assert at.session_state["reports_time_preset_conversion"] == "all_time"
     assert [caption.value for caption in at.caption] == ["All time · no filters"]
     assert not at.exception
@@ -1495,16 +1503,16 @@ def test_derived_kpi_strip_is_hidden_for_single_report_pages(
     def fail_query(*_: object, **__: object) -> pl.DataFrame:
         raise AssertionError("single report pages should not query derived KPI strip values")
 
-    monkeypatch.setattr("valuestream.ui.pages.reports.query_tile", fail_query)
+    monkeypatch.setattr("valuestream.ui.views.reports.query_tile", fail_query)
     monkeypatch.setattr(
-        "valuestream.ui.pages.reports.components.metric_strip",
+        "valuestream.ui.views.reports.components.metric_strip",
         lambda items, **_: rendered.append(list(items)),
     )
 
     # ``_kpi_strip`` is an ``st.fragment``; call the wrapped body directly in
     # bare test mode (the fragment wrapper is a no-op without a Streamlit run).
-    _kpi_strip.__wrapped__(
-        SimpleNamespace(workspace=Path("."), catalog=None),
+    inspect.unwrap(_kpi_strip)(
+        stub_context(workspace=Path(".")),
         page,
         filters={},
         start=None,
@@ -1545,14 +1553,14 @@ def test_explicit_kpi_strip_is_visible_for_authored_kpi_cards(
     def fake_query_metric(*_: object, **__: object) -> pl.DataFrame:
         return pl.DataFrame({"CTR": [0.3]})
 
-    monkeypatch.setattr("valuestream.ui.pages.reports.query_metric_cached", fake_query_metric)
+    monkeypatch.setattr("valuestream.ui.views.reports.query_metric_cached", fake_query_metric)
     monkeypatch.setattr(
-        "valuestream.ui.pages.reports.components.metric_strip",
+        "valuestream.ui.views.reports.components.metric_strip",
         lambda items, **_: rendered.append(list(items)),
     )
 
-    _kpi_strip.__wrapped__(
-        SimpleNamespace(workspace=Path("."), catalog=_catalog([])),
+    inspect.unwrap(_kpi_strip)(
+        stub_context(workspace=Path("."), catalog=_catalog([])),
         page,
         filters={},
         start=None,
@@ -1582,19 +1590,19 @@ def test_kpi_strip_surfaces_backfill_required_without_error_card(
             ],
         }
     )
-    rendered: list[list[object]] = []
+    rendered: list[list[MetricItem]] = []
 
     def not_ready(*_: object, **__: object) -> pl.DataFrame:
         raise AggregateNotReadyError("run ingestion or backfill/reprocess existing data")
 
-    monkeypatch.setattr("valuestream.ui.pages.reports.query_metric_cached", not_ready)
+    monkeypatch.setattr("valuestream.ui.views.reports.query_metric_cached", not_ready)
     monkeypatch.setattr(
-        "valuestream.ui.pages.reports.components.metric_strip",
+        "valuestream.ui.views.reports.components.metric_strip",
         lambda items, **_: rendered.append(list(items)),
     )
 
-    _kpi_strip.__wrapped__(
-        SimpleNamespace(workspace=Path("."), catalog=_catalog([])),
+    inspect.unwrap(_kpi_strip)(
+        stub_context(workspace=Path("."), catalog=_catalog([])),
         page,
         filters={},
         start=None,
@@ -1633,6 +1641,8 @@ def test_kpi_bundle_uses_complete_latest_period_and_equal_previous_period(
         grain = str(kwargs["grain"])
         start = kwargs.get("start")
         end = kwargs.get("end")
+        assert start is None or isinstance(start, dt.date)
+        assert end is None or isinstance(end, dt.date)
         calls.append((grain, start, end))
         if grain == "daily":
             return pl.DataFrame(
@@ -1643,10 +1653,10 @@ def test_kpi_bundle_uses_complete_latest_period_and_equal_previous_period(
             )
         return pl.DataFrame({"CTR": [0.3 if start == dt.date(2026, 5, 1) else 0.2]})
 
-    monkeypatch.setattr("valuestream.ui.pages.reports.query_metric_cached", fake_query_metric)
+    monkeypatch.setattr("valuestream.ui.views.reports.query_metric_cached", fake_query_metric)
 
     bundle = _kpi_bundle(
-        SimpleNamespace(workspace=Path("."), catalog=catalog),
+        stub_context(workspace=Path("."), catalog=catalog),
         tile,
         filters={},
         start=None,
@@ -1681,10 +1691,10 @@ def test_kpi_bundle_fixed_filters_override_page_population(
         captured["filters"] = kwargs["filters"]
         return pl.DataFrame({"CTR": [0.2]})
 
-    monkeypatch.setattr("valuestream.ui.pages.reports.query_metric_cached", fake_query_metric)
+    monkeypatch.setattr("valuestream.ui.views.reports.query_metric_cached", fake_query_metric)
 
     _kpi_bundle(
-        SimpleNamespace(workspace=Path("."), catalog=catalog),
+        stub_context(workspace=Path("."), catalog=catalog),
         tile,
         filters={"ModelControlGroup": ["Control"]},
         start=None,
@@ -1721,10 +1731,10 @@ def test_kpi_bundle_honors_selected_metric_output(monkeypatch: pytest.MonkeyPatc
     def fake_query_metric(*_: object, **__: object) -> pl.DataFrame:
         return pl.DataFrame({"TestCTR": [0.5], "ControlCTR": [0.25], "Lift": [1.0]})
 
-    monkeypatch.setattr("valuestream.ui.pages.reports.query_metric_cached", fake_query_metric)
+    monkeypatch.setattr("valuestream.ui.views.reports.query_metric_cached", fake_query_metric)
 
     bundle = _kpi_bundle(
-        SimpleNamespace(workspace=Path("."), catalog=catalog),
+        stub_context(workspace=Path("."), catalog=catalog),
         tile,
         filters={},
         start=None,
@@ -1876,11 +1886,11 @@ def test_reports_advanced_editor_derives_polar_radius_from_metric() -> None:
     heatmap_x = _advanced_field_options(
         catalog,
         "CTR",
-        "heatmap",
-        "x",
-        {},
-        {},
-        ["", *builder.chart_field_options(catalog, "CTR")],
+        chart_kind="heatmap",
+        field_name="x",
+        seed={},
+        selected_fields={},
+        field_options=["", *builder.chart_field_options(catalog, "CTR")],
     )
     assert heatmap_x == ["", "Day", "Month", "Quarter", "Year", "Channel", "Placement"]
     assert "Count" not in heatmap_x
@@ -1942,14 +1952,13 @@ def test_reports_advanced_reset_restores_base_tile_and_widgets() -> None:
     }
 
     def app(catalog_payload: dict[str, object], configured_tile: dict[str, object]) -> None:
-        from types import SimpleNamespace  # noqa: PLC0415
-
         import streamlit as st  # noqa: PLC0415
 
+        from tests.ui_fixtures import stub_context  # noqa: PLC0415
         from valuestream.config import model  # noqa: PLC0415
-        from valuestream.ui.pages import reports  # noqa: PLC0415
+        from valuestream.ui.views import reports  # noqa: PLC0415
 
-        app_ctx = SimpleNamespace(catalog=model.Catalog.model_validate(catalog_payload))
+        app_ctx = stub_context(catalog=model.Catalog.model_validate(catalog_payload))
         draft = reports._advanced_tile_controls(
             app_ctx,
             dashboard_id="quality",
@@ -1986,11 +1995,11 @@ def test_reports_histogram_property_options_prefer_distribution_sketches() -> No
     options = _advanced_field_options(
         catalog,
         "PropensityDistribution",
-        "histogram",
-        "property",
-        {},
-        {},
-        ["Propensity_Count", "Propensity", "Priority"],
+        chart_kind="histogram",
+        field_name="property",
+        seed={},
+        selected_fields={},
+        field_options=["Propensity_Count", "Propensity", "Priority"],
     )
 
     assert options == ["Propensity", "Priority"]
@@ -2338,7 +2347,7 @@ def _distribution_catalog() -> model.Catalog:
     )
 
 
-def _filter_option_context(tiles: list[SimpleNamespace]) -> SimpleNamespace:
+def _filter_option_context(tiles: list[model.Tile]) -> ValueStreamContext:
     metric_defs = {
         tile.metric: SimpleNamespace(processor=f"processor_{tile.metric}") for tile in tiles
     }
@@ -2347,7 +2356,7 @@ def _filter_option_context(tiles: list[SimpleNamespace]) -> SimpleNamespace:
         metrics=SimpleNamespace(metrics=metric_defs),
         processors=SimpleNamespace(processors=processors),
     )
-    return SimpleNamespace(workspace=Path("workspace"), catalog=catalog)
+    return stub_context(workspace=Path("workspace"), catalog=catalog)
 
 
 def _filter_capability(
