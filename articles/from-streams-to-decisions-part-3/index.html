@@ -1,0 +1,3285 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Aggregate-first business intelligence platform">
+      
+      
+      
+      
+        <link rel="prev" href="../from-streams-to-decisions-part-2/">
+      
+      
+        <link rel="next" href="../../design/replacement-design/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>From streams to decisions — Part 3 - Value Stream</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#from-streams-to-decisions-part-3-when-should-we-stop-showing-an-offer" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Value Stream" class="md-header__button md-logo" aria-label="Value Stream" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Value Stream
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              From streams to decisions — Part 3
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../tutorials/getting-started/" class="md-tabs__link">
+          
+  
+  
+  Tutorials
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../guides/users/running-reports/" class="md-tabs__link">
+          
+  
+  
+  Guides
+
+        </a>
+      </li>
+    
+  
+
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../concepts/product-overview/" class="md-tabs__link">
+          
+  
+  
+  Concepts
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../reference/cli/" class="md-tabs__link">
+          
+  
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../from-streams-to-decisions-part-1/" class="md-tabs__link">
+          
+  
+  
+  Articles
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../../design/replacement-design/" class="md-tabs__link">
+          
+  
+  
+  Design docs
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Value Stream" class="md-nav__button md-logo" aria-label="Value Stream" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
+
+    </a>
+    Value Stream
+  </label>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Tutorials
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Tutorials
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tutorials/getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting started
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tutorials/ui-tour/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    UI tour
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tutorials/distribution-analytics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Distribution analytics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tutorials/lifecycle-and-funnel-analytics/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Funnel & lifecycle analytics
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tutorials/pega-export/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pega export
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../tutorials/builder/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration Builder
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Guides
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Guides
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_1" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_1" id="__nav_3_1_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    For users
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    For users
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/users/running-reports/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Running reports
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/users/chat-with-data/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Chat with data
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/users/querying-and-export/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Querying & export
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/users/mcp-clients/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Codex & Claude Desktop (RU)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_2" id="__nav_3_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Configuration
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/configuration/workspaces-and-catalog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Workspaces & catalog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/configuration/builder/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration Builder
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/configuration/ai-config-studio/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    AI Configuration Studio
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_3" id="__nav_3_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Operations
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Operations
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/operations/runbook/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Runbook
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/operations/performance-benchmarking/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Performance benchmarking
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/operations/deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Deployment
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/operations/authoring-rollout/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration authoring rollout
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/operations/security/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Security
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guides/operations/troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Troubleshooting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Concepts
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Concepts
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/product-overview/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Product overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/business-functionality/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Business functionality
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/architecture-overview/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture (deep)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/domain-model/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Domain model
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_6" id="__nav_4_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decisions (ADRs)
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Decisions (ADRs)
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/adr/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Index
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/adr/0001-aggregate-first-storage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0001 Aggregate-first storage
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/adr/0002-yaml-catalog-as-source-of-behavior/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0002 YAML catalog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/adr/0003-closed-expression-ast/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0003 Closed expression AST
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/adr/0004-chunk-ledger-idempotency/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0004 Chunk-ledger idempotency
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/adr/0005-unified-metric-owned-heatmaps/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0005 Unified metric-owned heatmaps
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/adr/0006-strict-catalog-v2/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0006 Strict catalog v2
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/adr/0007-bounded-lookback-processors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0007 Bounded lookback processors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/adr/0008-bounded-rolling-duckdb-state/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0008 Bounded rolling DuckDB state
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/adr/0009-single-workspace-http-mcp/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0009 Single-workspace HTTP MCP
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/adr/0010-sample-backed-mcp-authoring/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0010 Sample-backed MCP authoring
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CLI
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/expression-dsl/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Expression DSL
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/processors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Processors
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/algorithms/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Algorithms
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/readers-and-formats/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Readers & formats
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/chart-catalog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Chart catalog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/kpi-recipes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    KPI recipes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/catalog-schemas/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Catalog schemas
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/api-and-mcp/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API & MCP
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../reference/faq/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FAQ
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Articles
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Articles
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../from-streams-to-decisions-part-1/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From streams to decisions — Part 1
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../from-streams-to-decisions-part-2/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From streams to decisions — Part 2
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From streams to decisions — Part 3
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From streams to decisions — Part 3
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#can-we-do-this-with-a-cdh-interaction-history-export" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Can we do this with a CDH Interaction History export?
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#did-engagement-fall-in-either-channel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Did engagement fall in either channel?
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Did engagement fall in either channel?">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#how-much-did-the-channel-mix-cost-in-clicks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How much did the channel mix cost in clicks?
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#why-did-more-sales-bring-in-less-revenue" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why did more sales bring in less revenue?
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Why did more sales bring in less revenue?">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#separate-volume-product-mix-and-price" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Separate volume, product mix and price
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-does-the-fourth-impression-buy-us" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What does the fourth impression buy us?
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="What does the fourth impression buy us?">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#count-what-the-passenger-has-already-seen" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Count what the passenger has already seen
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#look-for-signs-of-customer-fatigue" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Look for signs of customer fatigue
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#check-the-evidence-behind-the-bend" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Check the evidence behind the bend
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#test-a-rule-the-decision-system-can-enforce" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Test a rule the decision system can enforce
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-changed-in-the-monthly-review" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What changed in the monthly review?
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#further-reading" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Further reading
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Further reading">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#explaining-a-change-in-performance" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Explaining a change in performance
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#choosing-and-testing-a-contact-policy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Choosing and testing a contact policy
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Design docs
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Design docs
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../design/replacement-design/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Replacement design
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../design/configuration-builder-audit/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration Builder audit plan
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../meta/documentation-guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Documentation guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#can-we-do-this-with-a-cdh-interaction-history-export" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Can we do this with a CDH Interaction History export?
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#did-engagement-fall-in-either-channel" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Did engagement fall in either channel?
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Did engagement fall in either channel?">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#how-much-did-the-channel-mix-cost-in-clicks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How much did the channel mix cost in clicks?
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#why-did-more-sales-bring-in-less-revenue" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why did more sales bring in less revenue?
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Why did more sales bring in less revenue?">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#separate-volume-product-mix-and-price" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Separate volume, product mix and price
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-does-the-fourth-impression-buy-us" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What does the fourth impression buy us?
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="What does the fourth impression buy us?">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#count-what-the-passenger-has-already-seen" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Count what the passenger has already seen
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#look-for-signs-of-customer-fatigue" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Look for signs of customer fatigue
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#check-the-evidence-behind-the-bend" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Check the evidence behind the bend
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#test-a-rule-the-decision-system-can-enforce" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Test a rule the decision system can enforce
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-changed-in-the-monthly-review" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What changed in the monthly review?
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#further-reading" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Further reading
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Further reading">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#explaining-a-change-in-performance" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Explaining a change in performance
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#choosing-and-testing-a-contact-policy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Choosing and testing a contact policy
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+
+<h1 id="from-streams-to-decisions-part-3-when-should-we-stop-showing-an-offer">From Streams to Decisions, Part 3: When Should We Stop Showing an Offer?<a class="headerlink" href="#from-streams-to-decisions-part-3-when-should-we-stop-showing-an-offer" title="Permanent link">&para;</a></h1>
+<p><em>How to use KPI cards, trends, breakdowns, and response curves to investigate a change in performance and decide which contact policy to test.</em></p>
+<p>A passenger opens the ferry app to check the departure time. Above the boarding pass is an offer to upgrade to a cabin. The passenger has seen it three times and has yet to click. Should the app show it again?</p>
+<p>The team responsible for the offer has a good reason to say yes. The fourth impression gets just as many clicks per hundred displays as the third. Someone in the room asks a small but consequential question.</p>
+<blockquote>
+<p>How many of those clicks come from passengers who already clicked once?</p>
+</blockquote>
+<p><a href="../from-streams-to-decisions-part-1/">Part 1</a> described how Value Stream keeps compact evidence as events arrive. <a href="../from-streams-to-decisions-part-2/">Part 2</a> followed that evidence into a metric with a defined population and denominator. Now we have to choose which population belongs in the report that informs a decision.</p>
+<p>We'll follow a ferry operator through three decisions in its monthly review. Should it replace the creative, change which products it promotes, or give passengers a break from a repeated offer? The report designs come from a working Value Stream catalog. The business, names, figures, and policy settings are fictional.</p>
+<h2 id="can-we-do-this-with-a-cdh-interaction-history-export">Can we do this with a CDH Interaction History export?<a class="headerlink" href="#can-we-do-this-with-a-cdh-interaction-history-export" title="Permanent link">&para;</a></h2>
+<p>Yes, provided the Pega Customer Decision Hub (CDH) export records the events and values each question needs. <a href="https://pegasystems.github.io/pega-datascientist-tools/articles/Example_IH_Analysis.html">Pega's worked example</a> shows why the distinction matters. One interaction can appear several times as responses arrive. Counting rows would give extra weight to offers that received a response.</p>
+<table>
+<thead>
+<tr>
+<th>Question</th>
+<th>What to check in the export</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Did traffic shift between channels?</td>
+<td>Check channel, reporting time, and impression and click outcomes. Verify that the interaction, action and rank identify which records belong to the same display.</td>
+</tr>
+<tr>
+<td>Did the mix of sales change?</td>
+<td>Look for a product group and attributed conversions. For a conversion rate, check that eligible non-conversions are also recorded. To explain revenue, verify the amount and currency against completed sales.</td>
+</tr>
+<tr>
+<td>Should we pause an offer?</td>
+<td>Check for a stable customer identifier, action, channel, placement, rank and decision time. Confirm that clicks can be matched to displays and that history covers the full lookback before the report starts.</td>
+</tr>
+</tbody>
+</table>
+<p>Use the <a href="../../tutorials/pega-export/#probe">Pega export tutorial</a> to check the field mappings. Then follow one known interaction from impression to click. It should contribute one display and one success. A recommendation that never reached the screen should contribute neither. If the channel records only decisions, label the analysis as recommendation frequency until display tracking is available.</p>
+<p>The reports supply the counts, rates and amounts. We'll use the fictional tables to work out how much each factor contributed to the change between months. Those calculations are an extra step beyond the dashboard totals.</p>
+<h2 id="did-engagement-fall-in-either-channel">Did engagement fall in either channel?<a class="headerlink" href="#did-engagement-fall-in-either-channel" title="Permanent link">&para;</a></h2>
+<p>The review starts with a drop in click-through rate (CTR) from 5% to 3.5%. The creative team has a replacement ready. Before scheduling the change, the analyst opens the engagement overview.</p>
+<p>The <strong>CTR card</strong> counts clicks as a share of classified engagement outcomes. Here, a click and its associated impression contribute one outcome after deduplication. The <strong>volume card</strong> counts those outcomes. A passenger can contribute several of them.</p>
+<p>First, check the exact dates and freshness of both cards. The comparison label tells us which period the delta refers to. A daily trend makes a missing day easier to spot. In this example we have two complete months, and the same customer type is selected throughout. The <a href="../../guides/users/running-reports/#use-reports">Reports guide</a> shows how to check which tiles accepted a filter.</p>
+<p>The daily stacked area chart shows a change in where passengers encountered the offers. Partway through the second month, port kiosks began accounting for more of the activity. The analyst opens the monthly CTR lines by channel and customer type, then requests outcome counts at the same monthly grain. Here are the two measures together.</p>
+<table>
+<thead>
+<tr>
+<th>Channel</th>
+<th style="text-align: right;">Earlier outcomes</th>
+<th style="text-align: right;">Earlier CTR</th>
+<th style="text-align: right;">Later outcomes</th>
+<th style="text-align: right;">Later CTR</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Trip planner</td>
+<td style="text-align: right;">8,000</td>
+<td style="text-align: right;">6.0%</td>
+<td style="text-align: right;">4,000</td>
+<td style="text-align: right;">6.5%</td>
+</tr>
+<tr>
+<td>Port kiosk</td>
+<td style="text-align: right;">2,000</td>
+<td style="text-align: right;">1.0%</td>
+<td style="text-align: right;">6,000</td>
+<td style="text-align: right;">1.5%</td>
+</tr>
+<tr>
+<td><strong>All channels</strong></td>
+<td style="text-align: right;"><strong>10,000</strong></td>
+<td style="text-align: right;"><strong>5.0%</strong></td>
+<td style="text-align: right;"><strong>10,000</strong></td>
+<td style="text-align: right;"><strong>3.5%</strong></td>
+</tr>
+</tbody>
+</table>
+<p><img alt="CTR rises in both channels but falls overall from 5% to 3.5% as the port kiosk share of outcomes grows from 20% to 60%." src="../assets/from-streams-to-decisions-part-3/channel-mix.svg" /></p>
+<p><em>Each bar represents 10,000 outcomes. The width of each segment shows how much weight that channel carries in the overall rate.</em></p>
+<p>Both channels improved. The share of outcomes coming from the lower-rate channel rose from one fifth to three fifths. The total reflects that shift because Value Stream divides the pooled clicks by the pooled outcomes.</p>
+<h3 id="how-much-did-the-channel-mix-cost-in-clicks">How much did the channel mix cost in clicks?<a class="headerlink" href="#how-much-did-the-channel-mix-cost-in-clicks" title="Permanent link">&para;</a></h3>
+<p>Imagine the later month's passengers encountered the offers in exactly the proportions we observed, but each channel kept its earlier click rate. The planner would contribute 4,000 × 6% = 240 clicks and the kiosks 6,000 × 1% = 60. Together that gives <strong>300 clicks, or 3.0% CTR</strong>.</p>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th style="text-align: right;">Clicks</th>
+<th style="text-align: right;">CTR</th>
+<th style="text-align: right;">Change from previous step</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Earlier month</td>
+<td style="text-align: right;">500</td>
+<td style="text-align: right;">5.0%</td>
+<td style="text-align: right;">—</td>
+</tr>
+<tr>
+<td>Change only the channel shares</td>
+<td style="text-align: right;">300</td>
+<td style="text-align: right;">3.0%</td>
+<td style="text-align: right;">−200 clicks (−2.0 percentage points)</td>
+</tr>
+<tr>
+<td>Apply the later channel rates</td>
+<td style="text-align: right;">350</td>
+<td style="text-align: right;">3.5%</td>
+<td style="text-align: right;">+50 clicks (+0.5 percentage points)</td>
+</tr>
+</tbody>
+</table>
+<p>The mix shift accounts for a loss of 200 clicks at the earlier rates. Better performance within the channels recovered 50 of them. That explains the net loss of 150 clicks. The creative team can now see how much worse the headline would have looked had neither channel improved.</p>
+<p>This is a way to account for the difference. It cannot tell us what an individual kiosk user would have done in the app. We changed the mix first and the rates second. Keep that order consistent across reviews because the split can depend on it.</p>
+<p>The team keeps the creative and checks the date of the shift against the kiosk rollout. It also adds a question to the next review. Are passengers using the kiosk to make a purchase, or simply to collect a boarding pass? The channel breakdown tells us where to investigate. The reason for the visit needs separate evidence.</p>
+<h2 id="why-did-more-sales-bring-in-less-revenue">Why did more sales bring in less revenue?<a class="headerlink" href="#why-did-more-sales-bring-in-less-revenue" title="Permanent link">&para;</a></h2>
+<p>The next page looks encouraging. The conversion rate rose from 4% to 5%. The commercial team wants to give the most frequently purchased add-on more space.</p>
+<p>Before comparing that result with engagement, look at the denominator. The conversion overview counts eligible product opportunities classified as a conversion or a non-conversion after deduplication. A passenger can buy an add-on without clicking the particular banner we were discussing. We cannot read the two pages as successive steps taken by the same passengers.</p>
+<p>The analyst selects the same channel and business area on the conversion and unit economics pages and checks that late outcomes have had time to arrive. The cards give the following picture.</p>
+<table>
+<thead>
+<tr>
+<th>Measure</th>
+<th style="text-align: right;">Earlier month</th>
+<th style="text-align: right;">Later month</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Eligible opportunities</td>
+<td style="text-align: right;">10,000</td>
+<td style="text-align: right;">10,000</td>
+</tr>
+<tr>
+<td>Conversions</td>
+<td style="text-align: right;">400</td>
+<td style="text-align: right;">500</td>
+</tr>
+<tr>
+<td>Conversion rate</td>
+<td style="text-align: right;">4%</td>
+<td style="text-align: right;">5%</td>
+</tr>
+<tr>
+<td>Revenue</td>
+<td style="text-align: right;">£19,000</td>
+<td style="text-align: right;">£15,000</td>
+</tr>
+<tr>
+<td>Revenue per conversion</td>
+<td style="text-align: right;">£47.50</td>
+<td style="text-align: right;">£30.00</td>
+</tr>
+<tr>
+<td>Revenue per 1,000 opportunities</td>
+<td style="text-align: right;">£1,900</td>
+<td style="text-align: right;">£1,500</td>
+</tr>
+</tbody>
+</table>
+<p>Revenue per conversion tells us what the average sale was worth. Revenue per thousand opportunities tells us what the operator earned across a comparable volume of opportunities, including the ones that produced no sale. The latter is closer to the decision about allocating space.</p>
+<p>Two explanations fit the cards. The operator might have discounted cabins, or it might have sold a different mix of add-ons at unchanged prices. To distinguish them, open the product report. The conversion bars show which products sold most often. The revenue Pareto chart ranks products by their contribution to revenue. Request revenue per conversion by product group for each month to check whether the value within each group changed.</p>
+<table>
+<thead>
+<tr>
+<th>Add-on</th>
+<th style="text-align: right;">Earlier sales</th>
+<th style="text-align: right;">Later sales</th>
+<th style="text-align: right;">Revenue per sale in both months</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Cabin upgrade</td>
+<td style="text-align: right;">300</td>
+<td style="text-align: right;">200</td>
+<td style="text-align: right;">£60</td>
+</tr>
+<tr>
+<td>Bicycle space</td>
+<td style="text-align: right;">100</td>
+<td style="text-align: right;">300</td>
+<td style="text-align: right;">£10</td>
+</tr>
+</tbody>
+</table>
+<p><img alt="Sales rise from 400 to 500 while revenue falls from £19,000 to £15,000. Bicycle spaces account for most sales in the later month, while cabins still generate most revenue." src="../assets/from-streams-to-decisions-part-3/product-mix.svg" /></p>
+<p><em>The same bookings appear in both panels. Each cabin upgrade contributes six times as much revenue as a bicycle space.</em></p>
+<p>Bicycle spaces now lead by sales volume. Cabins still lead by revenue. The extra 200 bicycle bookings brought in £2,000, while 100 fewer cabin upgrades cost £6,000 in sales. That explains where the £4,000 went. How much revenue would the extra sales have brought in if passengers had bought the same proportions of each product as before?</p>
+<h3 id="separate-volume-product-mix-and-price">Separate volume, product mix and price<a class="headerlink" href="#separate-volume-product-mix-and-price" title="Permanent link">&para;</a></h3>
+<p>The product report's waterfall shows how much each product contributes to one period's revenue. To explain the change between periods, build a second waterfall from monthly sales and revenue per sale by product. Start with the earlier month and change one factor at a time.</p>
+<ol>
+<li><strong>Volume.</strong> At the earlier mix, 500 sales would mean 375 cabins and 125 bicycle spaces. At the earlier prices those sales would bring in £23,750, a gain of <strong>£4,750</strong>.</li>
+<li><strong>Mix.</strong> The actual 500 sales included 175 fewer cabins and 175 more bicycle spaces than that scenario. Each substitution gives up £50 of revenue. That takes <strong>£8,750</strong> off the running total.</li>
+<li><strong>Price.</strong> Both products sold at their earlier prices, so the final adjustment is <strong>£0</strong>. The average sale fell from £47.50 to £30 even though neither product got cheaper.</li>
+</ol>
+<p><img alt="Revenue starts at £19,000. Higher sales volume adds £4,750, the shift toward bicycle spaces subtracts £8,750, and unchanged prices leave the final total at £15,000." src="../assets/from-streams-to-decisions-part-3/revenue-waterfall.svg" /></p>
+<p><em>The floating bars start where the previous step ended. The £23,750 high point is what 500 sales would have earned at the earlier mix and prices.</em></p>
+<p><strong>Check the amounts before drawing the waterfall.</strong> Suppose every conversion with a missing amount receives the same default value. If all sales use that default, reported revenue simply tracks the number of sales. A switch from cabins to bicycle spaces becomes invisible in the money columns. Compare product counts until you can link conversions to actual booking amounts or validate product-specific values. If you use estimates, label the result as estimated value.</p>
+<p>The commercial team checks cabin availability on the affected sailings before moving the banner. If cabins were already sold out when passengers opened the app, extra promotion could do little for sales. If cabins remained available, the team has a reason to test which offer earns more from the space. A profit decision would also need costs.</p>
+<p>That brings us back to the passenger looking for a boarding pass. Even a valuable offer has to earn its fourth appearance.</p>
+<h2 id="what-does-the-fourth-impression-buy-us">What does the fourth impression buy us?<a class="headerlink" href="#what-does-the-fourth-impression-buy-us" title="Permanent link">&para;</a></h2>
+<p>For the contact policy review, the analyst selects a longer reporting period, a single action (cabin upgrade), one channel (the trip planner app), and one placement (above the boarding pass). Combining the app and kiosk would invite exactly the mix problem we just saw.</p>
+<h3 id="count-what-the-passenger-has-already-seen">Count what the passenger has already seen<a class="headerlink" href="#count-what-the-passenger-has-already-seen" title="Permanent link">&para;</a></h3>
+<p>The <a href="../../reference/processors/#10-frequency_response-processor">frequency processor</a> assigns each impression a number as the data arrives. It counts appearances of the same action for the same customer in the same channel and placement, including the current appearance, within a rolling window. A change in the action's position inside that placement does not restart the count.</p>
+<p>Suppose the operator uses a 72-hour window. A passenger sees the offer on Sunday evening and again on Monday morning. Monday's appearance is the second impression even if the report starts on Monday, provided the earlier history was loaded. The report dates select which impressions we examine. The configured lookback determines what each of them remembers. Testing a different lookback requires rebuilding the frequency counts from source history. Changing the report dates alone preserves the original counts.</p>
+<p>Now imagine two passengers reaching a fourth impression within that window.</p>
+<table>
+<thead>
+<tr>
+<th>Passenger</th>
+<th>First</th>
+<th>Second</th>
+<th>Third</th>
+<th>Fourth</th>
+<th>How the fourth click counts</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A</td>
+<td>Pass</td>
+<td>Click</td>
+<td>Pass</td>
+<td>Click</td>
+<td>Repeat response</td>
+</tr>
+<tr>
+<td>B</td>
+<td>Pass</td>
+<td>Pass</td>
+<td>Pass</td>
+<td>Click</td>
+<td>First response</td>
+</tr>
+</tbody>
+</table>
+<p>Both clicks count toward overall CTR. Only B faced the decision we want to study after three unanswered impressions. The distinction depends on what happened <strong>before</strong> the fourth impression. Excluding everyone who clicked at any time would remove B's success from the analysis.</p>
+<h3 id="look-for-signs-of-customer-fatigue">Look for signs of customer fatigue<a class="headerlink" href="#look-for-signs-of-customer-fatigue" title="Permanent link">&para;</a></h3>
+<p>The contact policy page offers two views of the same frequency buckets. The overall curve includes earlier clickers. The first-response curve keeps only impressions with no earlier click in the window. Its denominator includes everyone who reached that impression under that condition, including those who clicked this time.</p>
+<p><img alt="Overall CTR holds at 4% from impression three to four, while CTR among passengers with no earlier click falls from 2.5% to 0.5%." src="../assets/from-streams-to-decisions-part-3/first-clicks.svg" /></p>
+<p><em>Fictional cabin upgrade offers. Both lines use absolute click-through rates here so we can compare them on one axis. The report displays the first-response series as an index.</em></p>
+<p>The index gives each series a starting value of 100. Here the first impression has a 5% rate. An index of 50 on the third impression means half the starting rate, or 2.5%. On the fourth, an index of 10 means the rate has fallen to 0.5%. Check that the first impression is present and has a positive rate before using it as the baseline. The underlying metric returns rates. The chart applies the index when it draws the line.</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: right;">Impression</th>
+<th style="text-align: right;">Overall CTR</th>
+<th style="text-align: right;">Impressions with no earlier click</th>
+<th style="text-align: right;">First clicks</th>
+<th style="text-align: right;">First-response CTR</th>
+<th style="text-align: right;">Index</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">5.0%</td>
+<td style="text-align: right;">20,000</td>
+<td style="text-align: right;">1,000</td>
+<td style="text-align: right;">5.0%</td>
+<td style="text-align: right;">100</td>
+</tr>
+<tr>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">4.5%</td>
+<td style="text-align: right;">12,000</td>
+<td style="text-align: right;">420</td>
+<td style="text-align: right;">3.5%</td>
+<td style="text-align: right;">70</td>
+</tr>
+<tr>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">4.0%</td>
+<td style="text-align: right;">8,000</td>
+<td style="text-align: right;">200</td>
+<td style="text-align: right;">2.5%</td>
+<td style="text-align: right;">50</td>
+</tr>
+<tr>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">4.0%</td>
+<td style="text-align: right;">5,000</td>
+<td style="text-align: right;">25</td>
+<td style="text-align: right;">0.5%</td>
+<td style="text-align: right;">10</td>
+</tr>
+<tr>
+<td style="text-align: right;">5</td>
+<td style="text-align: right;">4.2%</td>
+<td style="text-align: right;">3,000</td>
+<td style="text-align: right;">12</td>
+<td style="text-align: right;">0.4%</td>
+<td style="text-align: right;">8</td>
+</tr>
+</tbody>
+</table>
+<p>We can now answer the opening question. In our fictional example there were 6,000 fourth impressions in all, producing 240 clicks. Only 25 were first clicks. <strong>The other 215 came from passengers who had already clicked.</strong></p>
+<p>Among passengers who had yet to click, the third impression earned 25 clicks per thousand displays and the fourth earned five. That is the point at which the team starts questioning the value of the next display.</p>
+<h3 id="check-the-evidence-behind-the-bend">Check the evidence behind the bend<a class="headerlink" href="#check-the-evidence-behind-the-bend" title="Permanent link">&para;</a></h3>
+<p>The volume chart on this page includes impressions after a click. Its fourth point therefore includes both passengers in our example. To get the denominator in the table, request the impression count with the <strong>same prior-response filter</strong> as the first-response curve.</p>
+<p>The table includes invented click counts to show the arithmetic. The two measures available for this analysis are the rate and the impression count. An analyst using an assistant connected to the <a href="../../guides/users/querying-and-export/#use-the-read-only-api-or-mcp-server">aggregate query tools</a> can ask for them together.</p>
+<blockquote>
+<p>For the cabin upgrade above the boarding pass in the trip planner app, show click-through rate and impression count by impression number over the selected dates. For both measures, keep only impressions with no earlier click on this action in the same channel and placement within the rolling window. Count a click on the current impression.</p>
+</blockquote>
+<p>Then make three checks before proposing a cap.</p>
+<ol>
+<li><strong>Check the counts.</strong> Five thousand qualifying displays tell us more about the fourth impression than a handful in the tail. They can still include repeat visitors. The final bucket pools all frequencies at or above its cutoff, so it cannot locate a break beyond that cutoff.</li>
+<li><strong>Check position.</strong> The rank chart compares the first position with lower positions inside a placement. It includes earlier clickers. Repeat the filtered query by position to see whether fourth impressions simply appear farther down the screen.</li>
+<li><strong>Check persistence.</strong> Repeat the comparison for separate complete periods and customer types. If the drop is confined to one group, propose a test for that group. If it disappears within positions, investigate placement first.</li>
+</ol>
+<p>Even a persistent decline leaves two plausible explanations. Passengers may tire of seeing the offer. Or the people most interested in a cabin may click early, leaving a shrinking pool of people who never wanted one. The curve identifies a candidate for suppression. It cannot tell us whether another display caused fatigue.</p>
+<h3 id="test-a-rule-the-decision-system-can-enforce">Test a rule the decision system can enforce<a class="headerlink" href="#test-a-rule-the-decision-system-can-enforce" title="Permanent link">&para;</a></h3>
+<p>Suppose the decline persists. The team writes down the proposed rule before launching a test.</p>
+<blockquote>
+<p>When a passenger has seen the cabin upgrade at least three times above the boarding pass in the app during the preceding 72 hours and has never clicked it in that window, withhold the upgrade from that slot. Show the next eligible action if one exists. Reconsider the upgrade when fewer than three impressions remain in the window.</p>
+</blockquote>
+<p>The rule would suppress B's fourth impression and leave A to the existing policy for previous responders. It applies to one action in one placement. A limit on all messages across channels would require a different contact history. The reporting system can identify a useful threshold in aggregate. The decision system needs the passenger's current history to apply it.</p>
+<p>Randomly assign passengers when they first qualify, and keep each passenger in the same group. Control continues under the existing policy. Test applies the rule. Follow both groups for the same preselected period, including passengers who see no replacement offer.</p>
+<p>The experiment report can compare recorded click rates and show an interval for the difference between variants. There is a trap here. Suppression removes displays from the denominator, so CTR can rise even if nobody buys anything extra.</p>
+<p>For this test, the operator chooses <strong>total add-on revenue per assigned passenger</strong> as the primary measure. It needs assignment records linked to purchases, including zero revenue for passengers who buy nothing. The click report alone cannot supply that result. Track repeat displays per assigned passenger to confirm that the policy reduced exposure to the upgrade, and monitor cabin bookings in case the replacements displace valuable sales.</p>
+<p>If the concern is fatigue, a replacement banner may be just as irritating. A separate test can leave the slot empty and compare how often assigned passengers dismiss subsequent offers, provided the app records dismissals. That would give the team evidence about the effect of a break on later behavior.</p>
+<p>Before starting, agree how much revenue, if any, the operator is willing to give up for fewer interruptions. Adopt the cap if it reduces contact and the uncertainty interval for the revenue difference rules out a loss larger than that allowance. If the interval still includes an unacceptable loss, the result is inconclusive.</p>
+<h2 id="what-changed-in-the-monthly-review">What changed in the monthly review?<a class="headerlink" href="#what-changed-in-the-monthly-review" title="Permanent link">&para;</a></h2>
+<p>The creative team went looking for a change in traffic. The commercial team went looking for available cabins. The contact policy team left with a test that starts at the fourth impression. Each decision turned on a detail that the headline number concealed.</p>
+<p>The most useful detail for our passenger was a single fact preserved when the impression arrived. Had this person already clicked this offer here? Without that distinction, every fourth click would look alike. With it, we can ask whether another appearance deserves the space above the boarding pass.</p>
+<h2 id="further-reading">Further reading<a class="headerlink" href="#further-reading" title="Permanent link">&para;</a></h2>
+<h3 id="explaining-a-change-in-performance">Explaining a change in performance<a class="headerlink" href="#explaining-a-change-in-performance" title="Permanent link">&para;</a></h3>
+<ul>
+<li><a href="https://www.goodmarketing.club/guide/how-to-explain-channel-conversion-rate-change-with-mix-rate-bridging-analysis/">Good Marketing Club's channel mix walkthrough</a> works through an Etsy store's conversion rate. Follow the same steps with each channel's share of classified outcomes and its click rate to reproduce the first analysis.</li>
+<li><a href="https://www.goinflow.com/blog/conversion-rate-by-channel/">Inflow's client examples</a> show how to investigate changes in traffic sources and seasonality before attributing a conversion trend to a site update.</li>
+<li><a href="https://thecostelement.com/sales-bridge-volume-price-mix-analysis/">The Cost Element's Excel walkthrough</a> separates volume, mix and price in a comparison of budgeted and actual sales. Substitute the earlier month for the budget to build the ferry operator's waterfall.</li>
+</ul>
+<h3 id="choosing-and-testing-a-contact-policy">Choosing and testing a contact policy<a class="headerlink" href="#choosing-and-testing-a-contact-policy" title="Permanent link">&para;</a></h3>
+<ul>
+<li><a href="https://www.optimove.com/resources/blog/many-campaigns-many-seeking-magic-number">Optimove's campaign frequency analysis</a> walks through rolling contact counts, response by customer lifecycle stage and unsubscribe rates. Start here to design a frequency review.</li>
+<li><a href="https://www.mdpi.com/2076-3417/11/15/6688">Optimizing the Frequency Capping</a> explores first clicks after unanswered impressions. Figures 7 and 8 model the chances of eventually getting a first click under a cap. The ferry example measures the observed chance on the very next display.</li>
+<li><a href="https://medium.com/meta-analytics/creative-fatigue-how-advertisers-can-improve-performance-by-managing-repeated-exposures-e76a0ea1084d">Meta's creative fatigue study</a> follows a pattern in repeated exposures into an experiment with fresh creative. It offers another option when the underlying offer may still be useful.</li>
+<li><a href="https://academy.pega.com/challenge/creating-and-using-action-suppression-rules/v1">Pega Academy's action suppression exercise</a> shows how to configure action and group rules and check them against Interaction History. The exercise uses separate impression and click thresholds. Verify the combined no-prior-click condition and placement scope separately before deploying the ferry rule.</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.instant", "navigation.tracking", "navigation.tabs", "navigation.sections", "search.suggest", "search.highlight", "content.code.copy"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="398" viewBox="0 0 780 398" role="img" aria-labelledby="title description">
+  <title id="title">How add-on revenue changed between months</title>
+  <desc id="description">Starting from £19,000, higher volume adds £4,750 to reach £23,750. Product mix reduces revenue by £8,750 to £15,000. Prices are unchanged, leaving a net decline of £4,000.</desc>
+  <rect width="780" height="398" fill="#fff"/>
+  <g font-family="Arial, Helvetica, sans-serif" font-size="18" fill="#24364a">
+    <text x="24" y="34" font-weight="bold">Change in add-on revenue</text>
+    <text x="756" y="34" text-anchor="end">Net change  −£4,000</text>
+    <path d="M124 140H177 M277 92.5H330 M430 180H483 M583 180H636"
+          fill="none" stroke="#64788b" stroke-width="2" stroke-dasharray="5 4"/>
+    <rect x="24" y="140" width="100" height="190" fill="#24364a"/>
+    <rect x="177" y="92.5" width="100" height="47.5" fill="#0072b2"/>
+    <rect x="330" y="92.5" width="100" height="87.5" fill="#ac4700"/>
+    <path d="M483 180H583" stroke="#64788b" stroke-width="4"/>
+    <rect x="636" y="180" width="100" height="150" fill="#24364a"/>
+    <path d="M16 330H750" stroke="#8697a8"/>
+    <g text-anchor="middle" font-weight="bold">
+      <text x="74" y="126">£19,000</text>
+      <text x="303.5" y="77">£23,750</text>
+      <text x="227" y="122" fill="#fff">+£4,750</text>
+      <text x="380" y="142" fill="#fff">−£8,750</text>
+      <text x="533" y="166">£0</text>
+      <text x="686" y="166">£15,000</text>
+    </g>
+    <g text-anchor="middle">
+      <text x="74" y="360">Earlier month</text>
+      <text x="227" y="360">Volume</text>
+      <text x="380" y="360">Product mix</text>
+      <text x="533" y="360">Price</text>
+      <text x="686" y="360">Later month</text>
+    </g>
+  </g>
+</svg>

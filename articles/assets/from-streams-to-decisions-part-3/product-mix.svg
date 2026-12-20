@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="416" viewBox="0 0 780 416" role="img" aria-labelledby="title description">
+  <title id="title">Add-on sales and revenue by product</title>
+  <desc id="description">Cabin sales fall from 300 to 200 while bicycle bookings rise from 100 to 300. Total sales rise from 400 to 500, but revenue falls from £19,000 to £15,000.</desc>
+  <rect width="780" height="416" fill="#fff"/>
+  <g font-family="Arial, Helvetica, sans-serif" font-size="18" fill="#24364a" text-anchor="middle">
+    <g font-weight="bold">
+      <text x="195" y="34">Add-ons sold</text>
+      <text x="585" y="34">Revenue</text>
+    </g>
+    <path d="M390 22V356" stroke="#d7e0e7"/>
+    <g fill="#0072b2">
+      <rect x="60" y="176" width="110" height="144"/>
+      <rect x="220" y="224" width="110" height="96"/>
+      <rect x="450" y="104" width="110" height="216"/>
+      <rect x="610" y="176" width="110" height="144"/>
+    </g>
+    <g fill="#ac4700">
+      <rect x="60" y="128" width="110" height="48"/>
+      <rect x="220" y="80" width="110" height="144"/>
+      <rect x="450" y="92" width="110" height="12"/>
+      <rect x="610" y="140" width="110" height="36"/>
+    </g>
+    <g font-weight="bold">
+      <text x="115" y="116">400</text>
+      <text x="275" y="68">500</text>
+      <text x="505" y="80">£19,000</text>
+      <text x="665" y="128">£15,000</text>
+    </g>
+    <g fill="#fff">
+      <text x="115" y="254">300</text>
+      <text x="115" y="158">100</text>
+      <text x="275" y="278">200</text>
+      <text x="275" y="158">300</text>
+      <text x="505" y="218">£18,000</text>
+      <text x="665" y="254">£12,000</text>
+    </g>
+    <path d="M560 98h8l14-24h8" stroke="#ac4700" stroke-width="1.5" fill="none"/>
+    <text x="597" y="80" fill="#ac4700" text-anchor="start">£1,000</text>
+    <text x="665" y="164" fill="#fff">£3,000</text>
+    <path d="M30 320H360 M420 320H750" stroke="#8697a8"/>
+    <text x="115" y="347">Earlier month</text>
+    <text x="275" y="347">Later month</text>
+    <text x="505" y="347">Earlier month</text>
+    <text x="665" y="347">Later month</text>
+    <g text-anchor="start">
+      <rect x="198" y="379" width="16" height="16" fill="#0072b2"/>
+      <text x="224" y="393">Cabin upgrades</text>
+      <rect x="425" y="379" width="16" height="16" fill="#ac4700"/>
+      <text x="451" y="393">Bicycle spaces</text>
+    </g>
+  </g>
+</svg>
