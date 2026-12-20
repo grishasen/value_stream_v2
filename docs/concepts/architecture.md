@@ -265,9 +265,11 @@ customer shard, plus a transactional journal of authoritative raw fingerprints.
 
 For each logical shard, native DuckDB SQL combines current impressions with the
 rolling history and performs cross-day contact normalization, the strict
-frequency window, the prior-response flag, and the scope rank. It returns only
-enriched target contacts to Polars through Arrow; Polars applies count
-aggregation, grouping, and provenance. Appending the
+frequency window, the prior-response flag, and the scope rank. When selected,
+the exact plan also derives the preceding unanswered run and the previous
+exposure time. It returns only enriched target contacts to Polars through
+Arrow. Polars buckets elapsed time before grouping and applies count
+aggregation and provenance. Appending the
 new narrow history, journal fingerprint, and retention deletes is one state
 transaction. That acceleration commit may precede aggregate publication but
 never authorizes query visibility or chunk reuse. Before each pending target,

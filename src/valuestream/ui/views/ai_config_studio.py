@@ -3807,7 +3807,14 @@ def _render_processor_parameter_editor(
         base_field_options = sorted(approved_fields or list(working.columns), key=str.casefold)
         calendar_dimensions = builder.calendar_dimensions_for_grain(grain_label)
         group_options = builder.dedupe(
-            [*base_field_options, *calendar_dimensions, *_processor_dimensions(processor_def)]
+            [
+                *base_field_options,
+                *calendar_dimensions,
+                *_processor_dimensions(processor_def),
+                *builder.frequency_group_options(
+                    kind, str(processor_def.get("frequency_column") or "")
+                ),
+            ]
         )
         group_by = st.multiselect(
             "Group By",

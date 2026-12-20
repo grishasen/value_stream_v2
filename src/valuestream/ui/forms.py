@@ -560,7 +560,9 @@ def _frequency_window_fields(
         f"Bucket {max_frequency} is terminal: that impression and every later one share it. "
         f"`{model.FREQUENCY_SCOPE_RANK_COLUMN}` (terminal bucket {max_rank}) and "
         f"`{model.FREQUENCY_PRIOR_POSITIVE_COLUMN}` are derived too; add them to Group By to "
-        "split the curve by rank inside the scope or by an earlier response."
+        "split the curve by rank inside the scope or by an earlier response. "
+        "Exact windows also support `ConsecutiveNonResponses` (0 to 5+ before this contact) "
+        "and `TimeSinceLastExposure` (no prior exposure, under 6h, 6 to under 24h, 24h+)."
     )
     return {
         "window_hours": window_hours,

@@ -34,6 +34,8 @@ _SEEN_HISTORY_COLUMN = frequency_fields.SEEN_HISTORY_COLUMN
 _CONTACT_ORDER_COLUMN = frequency_fields.CONTACT_ORDER_COLUMN
 _EXPOSURE_SEQUENCE_COLUMN = frequency_fields.EXPOSURE_SEQUENCE_COLUMN
 _POSITIVE_SEQUENCE_COLUMN = frequency_fields.POSITIVE_SEQUENCE_COLUMN
+_LAST_POSITIVE_COLUMN = frequency_fields.LAST_POSITIVE_COLUMN
+_PREVIOUS_TIME_COLUMN = frequency_fields.PREVIOUS_TIME_COLUMN
 _WINDOW_START_COLUMN = frequency_fields.WINDOW_START_COLUMN
 _BOUNDARY_TIME_COLUMN = frequency_fields.BOUNDARY_TIME_COLUMN
 _BOUNDARY_SEQUENCE_COLUMN = frequency_fields.BOUNDARY_SEQUENCE_COLUMN
@@ -45,8 +47,7 @@ _CHECKPOINT_LOCAL_ORDER_COLUMN = frequency_fields.CHECKPOINT_LOCAL_ORDER_COLUMN
 def required_input_columns(config: model.FrequencyResponseProcessor) -> frozenset[str]:
     """Return raw transformed-frame inputs required by ``config``.
 
-    The number-of-impressions bucket, scope rank, prior-positive flag, and the
-    daily calendar key are derived here and therefore excluded.
+    All processor-derived dimensions are excluded.
     """
 
     derived = config.derived_columns
@@ -600,6 +601,20 @@ class FrequencyResponseProcessor:
                 f"decision-time column {time_column!r}"
             )
         focal = focal.with_columns(self._decision_day_expr(focal_schema[time_column]).alias("Day"))
+        if model.FREQUENCY_GAP_COLUMN in self.config.group_by:
+            # Both backends pass only the previous instant. Bucket it once,
+            # after excluding history, and never persist the instant.
+            gap = pl.col(time_column) - pl.col(_PREVIOUS_TIME_COLUMN)
+            focal = focal.with_columns(
+                pl.when(gap.is_null() | (gap >= pl.duration(hours=self.config.window_hours)))
+                .then(pl.lit("0. No prior exposure"))
+                .when(gap < pl.duration(hours=6))
+                .then(pl.lit("1. Under 6h"))
+                .when(gap < pl.duration(hours=24))
+                .then(pl.lit("2. 6 to <24h"))
+                .otherwise(pl.lit("3. 24h+"))
+                .alias(model.FREQUENCY_GAP_COLUMN)
+            )
 
         group_keys = list(dict.fromkeys([*self.group_by_columns, "Day"]))
         enriched_columns = set(focal.collect_schema().names())
@@ -730,6 +745,8 @@ class FrequencyResponseProcessor:
         time_unit = time_dtype.time_unit if isinstance(time_dtype, pl.Datetime) else None
         exposure_keys = self.config.exposure_key_columns
         include_prior_positive = PRIOR_POSITIVE_COLUMN in self.config.group_by
+        include_streak = model.FREQUENCY_STREAK_COLUMN in self.config.group_by
+        use_counts = include_prior_positive and not include_streak
         ordered = contacts.sort(
             [*exposure_keys, time_column, columns.interaction, _CONTACT_ORDER_COLUMN]
         ).with_columns(
@@ -746,10 +763,23 @@ class FrequencyResponseProcessor:
                     .over(exposure_keys)
                     .alias(_POSITIVE_SEQUENCE_COLUMN)
                 ]
-                if include_prior_positive
+                if use_counts
                 else []
             ),
         )
+        if model.FREQUENCY_GAP_COLUMN in self.config.group_by:
+            ordered = ordered.with_columns(
+                pl.col(time_column).shift(1).over(exposure_keys).alias(_PREVIOUS_TIME_COLUMN)
+            )
+        if include_streak:
+            ordered = ordered.with_columns(
+                pl.when(pl.col(_POSITIVE_COLUMN))
+                .then(pl.col(_EXPOSURE_SEQUENCE_COLUMN))
+                .forward_fill()
+                .shift(1)
+                .over(exposure_keys)
+                .alias(_LAST_POSITIVE_COLUMN)
+            )
         left = ordered.with_columns(
             (
                 pl.col(time_column)
@@ -762,7 +792,7 @@ class FrequencyResponseProcessor:
             pl.col(_EXPOSURE_SEQUENCE_COLUMN).alias(_BOUNDARY_SEQUENCE_COLUMN),
             *(
                 [pl.col(_POSITIVE_SEQUENCE_COLUMN).alias(_BOUNDARY_POSITIVE_COLUMN)]
-                if include_prior_positive
+                if use_counts
                 else []
             ),
         ).sort([*exposure_keys, _BOUNDARY_TIME_COLUMN, _BOUNDARY_SEQUENCE_COLUMN])
@@ -778,7 +808,20 @@ class FrequencyResponseProcessor:
             _BOUNDARY_SEQUENCE_COLUMN,
             _EXPOSURE_SEQUENCE_COLUMN,
         ]
-        if include_prior_positive:
+        if include_streak:
+            last_positive = pl.col(_LAST_POSITIVE_COLUMN).fill_null(0)
+            boundary = pl.col(_BOUNDARY_SEQUENCE_COLUMN).fill_null(0)
+            # Exclude this contact and stop at the most recent click or
+            # the last expired contact, whichever occurred later.
+            derived.append(
+                (pl.col(_EXPOSURE_SEQUENCE_COLUMN) - 1 - pl.max_horizontal(last_positive, boundary))
+                .clip(upper_bound=frequency_fields.STREAK_CAP)
+                .alias(model.FREQUENCY_STREAK_COLUMN)
+            )
+            dropped.append(_LAST_POSITIVE_COLUMN)
+            if include_prior_positive:
+                derived.append((last_positive > boundary).alias(PRIOR_POSITIVE_COLUMN))
+        elif include_prior_positive:
             earlier_positives = (
                 pl.col(_POSITIVE_SEQUENCE_COLUMN)
                 - pl.col(_POSITIVE_COLUMN).cast(pl.Int64)

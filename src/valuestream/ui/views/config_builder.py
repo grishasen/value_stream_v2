@@ -4666,8 +4666,14 @@ def _processor_builder(  # noqa: PLR0912, PLR0915
             ),
         )
         calendar_dimensions = builder.calendar_dimensions_for_grain(base_grain)
-        group_options = builder.dedupe([*field_options, *calendar_dimensions])
         configured_frequency_column = str(processor_def.get("frequency_column") or "")
+        group_options = builder.dedupe(
+            [
+                *field_options,
+                *calendar_dimensions,
+                *builder.frequency_group_options(kind, configured_frequency_column),
+            ]
+        )
         seeded_group_by = builder.group_by_for_kind_transition(
             field_remap.remap_field_list(processor.group_by, field_mapping),
             previous_kind=processor.kind,

@@ -1733,7 +1733,15 @@ def test_frequency_response_editor_clears_optional_sampling(
 @pytest.mark.unit
 def test_group_by_kind_transition_removes_only_the_derived_frequency_columns() -> None:
     assert builder.group_by_for_kind_transition(
-        ["Channel", "ExposureBucket", "ScopeRank", "PriorPositive", "Day"],
+        [
+            "Channel",
+            "ExposureBucket",
+            "ScopeRank",
+            "PriorPositive",
+            "Day",
+            "ConsecutiveNonResponses",
+            "TimeSinceLastExposure",
+        ],
         previous_kind="frequency_response",
         kind="binary_outcome",
         configured_frequency_column="ExposureBucket",

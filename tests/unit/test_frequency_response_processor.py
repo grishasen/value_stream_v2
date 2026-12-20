@@ -110,7 +110,14 @@ def test_model_contract_is_daily_bucketed_and_scoped() -> None:
         "ActionID",
         "Placement",
     ]
-    assert config.derived_columns == {"Day", "ExposureBucket", "ScopeRank", "PriorPositive"}
+    assert config.derived_columns == {
+        "Day",
+        "ExposureBucket",
+        "ScopeRank",
+        "PriorPositive",
+        "ConsecutiveNonResponses",
+        "TimeSinceLastExposure",
+    }
     everywhere = _config(scope_by=[])
     assert everywhere.exposure_key_columns == ["CustomerID", "ActionID"]
     assert everywhere.rank_partition_columns == ["CustomerID", "InteractionID"]

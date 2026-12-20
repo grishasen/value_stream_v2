@@ -50,7 +50,7 @@ processors:
   - id: frequency_response
     source: ih
     kind: frequency_response
-    group_by: [Placement, ExposureBucket]
+    group_by: [Placement, ExposureBucket, PriorPositive, ConsecutiveNonResponses, TimeSinceLastExposure]
     time:
       property: DecisionTime
       grain: daily
@@ -241,6 +241,21 @@ def test_frequency_response_pipeline_replays_bounded_dependencies_and_hides_empt
     )
     assert set(before.provenance.chunk_ids) == set(_DAYS)
     assert before.provenance.pipeline_run_ids == (initial.run_id,)
+    by_history = query_metric_result(
+        tmp_path,
+        "EngagementRate",
+        group_by=["ConsecutiveNonResponses", "TimeSinceLastExposure"],
+        grain="summary",
+        include_state_columns=True,
+    )
+    assert by_history.rows.select(
+        "ConsecutiveNonResponses", "TimeSinceLastExposure", "Positives", "Negatives"
+    ).sort("ConsecutiveNonResponses", "TimeSinceLastExposure").rows() == [
+        (0, "0. No prior exposure", 0, 1),
+        (0, "3. 24h+", 0, 3),
+        (1, "3. 24h+", 3, 1),
+        (2, "3. 24h+", 1, 0),
+    ]
     assert _frequency_rows(tmp_path) == {
         1: (1, 0, 0.0),
         2: (1, 1, 1.0),

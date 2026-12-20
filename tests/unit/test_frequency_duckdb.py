@@ -773,3 +773,81 @@ def test_processor_exposes_daily_history_projection_contract() -> None:
     )
     assert projection.bool_or_columns == (POSITIVE_COLUMN,)
     assert projection.min_columns == ()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ["ConsecutiveNonResponses"],
+        ["TimeSinceLastExposure"],
+        ["ConsecutiveNonResponses", "TimeSinceLastExposure", "PriorPositive"],
+    ],
+)
+def test_prior_contacts_match_across_source_scan_and_rolling_sql(extra: list[str]) -> None:
+    config = _config(group_by=["Day", "InteractionID", "ExposureBucket", *extra], max_frequency=2)
+    processor = FrequencyResponseProcessor(config, computation_hash="hash")
+    t = dt.datetime(2024, 1, 8, 12, tzinfo=dt.UTC)
+    history_rows = [
+        _row("a", "expired", t - dt.timedelta(hours=168), outcome="Clicked"),
+        _row("a", "other", t - dt.timedelta(minutes=1), placement="Other"),
+        _row("b", "hit", t - dt.timedelta(hours=36), outcome="Clicked"),
+        _row("b", "prev", t - dt.timedelta(hours=24), rank=3),
+        _row("c", "six", t - dt.timedelta(hours=6)),
+        _row("c", "other-action", t - dt.timedelta(seconds=1), action="B"),
+        _row("d", "old-click", t - dt.timedelta(hours=169), outcome="Clicked"),
+        _row("d", "old-miss", t - dt.timedelta(hours=168)),
+        *[_row("d", f"miss{i}", t - dt.timedelta(hours=i)) for i in range(1, 8)],
+    ]
+    current_rows = [
+        _row("a", "a1", t),
+        _row("b", "b3", t),
+        _row("b", "b2", t, outcome="Clicked"),
+        _row("b", "b2", t),
+        _row("b", "b1", t),
+        _row("c", "c1", t),
+        _row("d", "d1", t, outcome="Clicked"),
+    ]
+    marked = [
+        {**row, TARGET_CHUNK_COLUMN: target}
+        for target, rows in [(False, history_rows), (True, current_rows)]
+        for row in rows
+    ]
+    expected = processor.chunk_aggregate(pl.DataFrame(marked).lazy(), _ctx()).sort("InteractionID")
+    history = _prepared_history(processor, history_rows)
+    current = _prepared_current(processor, current_rows)
+    with duckdb.connect(":memory:") as connection:
+        _create_rolling_tables(
+            connection,
+            history=[("2024-01-07", history)],
+            current=[("2024-01-08", current)],
+            empty_history=history.head(0),
+        )
+        with DuckDBFrequencySession(
+            config=config, connection=connection, current_chunk_id="2024-01-08"
+        ) as session:
+            actual = processor.aggregate_focal_lazy(session.focal_lazy(0), _ctx()).collect()
+    actual = actual.sort("InteractionID")
+    assert_frame_equal(actual, expected)
+    assert actual["InteractionID"].to_list() == ["a1", "b1", "b2", "b3", "c1", "d1"]
+    assert actual["Positives"].to_list() == [0, 0, 1, 0, 0, 1]
+    if "ConsecutiveNonResponses" in extra:
+        assert actual["ConsecutiveNonResponses"].to_list() == [0, 1, 2, 0, 1, 5]
+    if "TimeSinceLastExposure" in extra:
+        assert actual["TimeSinceLastExposure"].to_list() == [
+            "0. No prior exposure",
+            "3. 24h+",
+            "1. Under 6h",
+            "1. Under 6h",
+            "2. 6 to <24h",
+            "1. Under 6h",
+        ]
+    if "PriorPositive" in extra:
+        assert actual["PriorPositive"].to_list() == [False, True, True, True, False, False]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("dimension", ["ConsecutiveNonResponses", "TimeSinceLastExposure"])
+def test_daily_history_rejects_order_dependent_dimensions(dimension: str) -> None:
+    with pytest.raises(ValueError, match="window_granularity 'exact'"):
+        _config(window_granularity="daily", group_by=["Day", "ExposureBucket", dimension])

@@ -10,6 +10,9 @@ SEEN_HISTORY_COLUMN = "__valuestream_frequency_seen_history"
 CONTACT_ORDER_COLUMN = "__valuestream_frequency_contact_order"
 EXPOSURE_SEQUENCE_COLUMN = "__valuestream_frequency_exposure_sequence"
 POSITIVE_SEQUENCE_COLUMN = "__valuestream_frequency_positive_sequence"
+LAST_POSITIVE_COLUMN = "__valuestream_frequency_last_positive_sequence"
+PREVIOUS_TIME_COLUMN = "__valuestream_frequency_previous_time"
+STREAK_CAP = 5
 SCOPE_RANK_SEQUENCE_COLUMN = "__valuestream_frequency_scope_rank_sequence"
 WINDOW_START_COLUMN = "__valuestream_frequency_window_start"
 BOUNDARY_TIME_COLUMN = "__valuestream_frequency_boundary_time"
@@ -33,8 +36,10 @@ __all__ = [
     "CONTACT_ORDER_COLUMN",
     "DECISION_DAY_COLUMN",
     "EXPOSURE_SEQUENCE_COLUMN",
+    "LAST_POSITIVE_COLUMN",
     "POSITIVE_COLUMN",
     "POSITIVE_SEQUENCE_COLUMN",
+    "PREVIOUS_TIME_COLUMN",
     "PRIOR_EXPOSURES_COLUMN",
     "PRIOR_POSITIVES_COLUMN",
     "RANK_COLUMN",
@@ -42,5 +47,6 @@ __all__ = [
     "SCOPE_RANK_SEQUENCE_COLUMN",
     "SEEN_CURRENT_COLUMN",
     "SEEN_HISTORY_COLUMN",
+    "STREAK_CAP",
     "WINDOW_START_COLUMN",
 ]

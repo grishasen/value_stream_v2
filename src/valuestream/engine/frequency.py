@@ -20,8 +20,10 @@ from valuestream.processors.frequency_fields import (
     CONTACT_ORDER_COLUMN,
     DECISION_DAY_COLUMN,
     EXPOSURE_SEQUENCE_COLUMN,
+    LAST_POSITIVE_COLUMN,
     POSITIVE_COLUMN,
     POSITIVE_SEQUENCE_COLUMN,
+    PREVIOUS_TIME_COLUMN,
     PRIOR_EXPOSURES_COLUMN,
     PRIOR_POSITIVES_COLUMN,
     RANK_COLUMN,
@@ -29,6 +31,7 @@ from valuestream.processors.frequency_fields import (
     SCOPE_RANK_SEQUENCE_COLUMN,
     SEEN_CURRENT_COLUMN,
     SEEN_HISTORY_COLUMN,
+    STREAK_CAP,
     WINDOW_START_COLUMN,
 )
 
@@ -242,14 +245,18 @@ def _focal_sql(
     positive = _quote_identifier(POSITIVE_COLUMN)
     need_prior = model.FREQUENCY_PRIOR_POSITIVE_COLUMN in config.group_by
     need_rank = model.FREQUENCY_SCOPE_RANK_COLUMN in config.group_by
+    need_streak = model.FREQUENCY_STREAK_COLUMN in config.group_by
+    # A previous click's ordinal also answers PriorPositive, so the streak
+    # plan needs neither a cumulative click count nor its boundary aggregate.
+    use_counts = need_prior and not need_streak
     boundary_positive = (
         f",\n        MAX({_qualified_identifier('ordered_contact', POSITIVE_SEQUENCE_COLUMN)})"
         f" AS {_quote_identifier(BOUNDARY_POSITIVE_COLUMN)}"
-        if need_prior
+        if use_counts
         else ""
     )
     excluded = [_quote_identifier(WINDOW_START_COLUMN), sequence]
-    if need_prior:
+    if use_counts:
         excluded.append(positives)
     if need_rank:
         excluded.append(scope_rank)
@@ -258,7 +265,26 @@ def _focal_sql(
         f"COALESCE(boundary.{_quote_identifier(BOUNDARY_SEQUENCE_COLUMN)}, 0), "
         f"{config.max_frequency}) AS BIGINT) AS {_quote_identifier(config.frequency_column)}"
     ]
-    if need_prior:
+    previous_click = ""
+    if need_streak:
+        last_positive = _quote_identifier(LAST_POSITIVE_COLUMN)
+        excluded.append(last_positive)
+        previous_click = (
+            f"MAX({sequence}) FILTER (WHERE {positive}) OVER ("
+            f"PARTITION BY {_identifier_csv(exposure_keys)} ORDER BY {sequence} "
+            f"ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS {last_positive},"
+        )
+        last = f"COALESCE(windowed_contact.{last_positive}, 0)"
+        boundary = f"COALESCE(boundary.{_quote_identifier(BOUNDARY_SEQUENCE_COLUMN)}, 0)"
+        derived.append(
+            f"LEAST(windowed_contact.{sequence} - 1 - GREATEST({last}, {boundary}), "
+            f"{STREAK_CAP}) AS {_quote_identifier(model.FREQUENCY_STREAK_COLUMN)}"
+        )
+        if need_prior:
+            derived.append(
+                f"{last} > {boundary} AS {_quote_identifier(model.FREQUENCY_PRIOR_POSITIVE_COLUMN)}"
+            )
+    elif need_prior:
         derived.append(
             f"(windowed_contact.{positives} - CAST(windowed_contact.{positive} AS BIGINT) "
             f"- COALESCE(boundary.{_quote_identifier(BOUNDARY_POSITIVE_COLUMN)}, 0)) > 0 "
@@ -316,6 +342,7 @@ boundary_points AS (
 windowed_exposures AS (
     SELECT
         ordered_contact.*,
+        {previous_click}
         {_qualified_identifier("ordered_contact", time_column)}
             - INTERVAL {config.window_hours} HOUR
             AS {_quote_identifier(WINDOW_START_COLUMN)}
@@ -537,7 +564,15 @@ def _running_totals_sql(config: model.FrequencyResponseProcessor, *, partition_b
         f"CAST(ROW_NUMBER() OVER ({running}) AS BIGINT)\n"
         f"    AS {_quote_identifier(EXPOSURE_SEQUENCE_COLUMN)}"
     ]
-    if model.FREQUENCY_PRIOR_POSITIVE_COLUMN in config.group_by:
+    if model.FREQUENCY_GAP_COLUMN in config.group_by:
+        expressions.append(
+            f"LAG({_qualified_identifier('contact', config.time.property)}) OVER ({running}) "
+            f"AS {_quote_identifier(PREVIOUS_TIME_COLUMN)}"
+        )
+    if (
+        model.FREQUENCY_PRIOR_POSITIVE_COLUMN in config.group_by
+        and model.FREQUENCY_STREAK_COLUMN not in config.group_by
+    ):
         positive = _qualified_identifier("contact", POSITIVE_COLUMN)
         expressions.append(
             f"CAST(SUM(CAST({positive} AS BIGINT)) OVER (\n"

@@ -2019,6 +2019,16 @@ FREQUENCY_STATE_EDITOR_COLUMNS = [
 ]
 
 
+def frequency_group_options(kind: str, configured: str) -> list[str]:
+    """Offer the same derived group keys in both processor editors."""
+    if kind != "frequency_response":
+        return []
+    return [
+        configured or "ExposureBucket",
+        *sorted(model.FREQUENCY_RESPONSE_DERIVED_COLUMNS - {"Day"}),
+    ]
+
+
 def with_frequency_column(
     group_by: list[str],
     *,
@@ -2067,11 +2077,7 @@ def group_by_for_kind_transition(
             frequency_column=frequency_column,
         )
     if previous_kind == "frequency_response":
-        derived = {
-            configured_frequency_column or "ExposureBucket",
-            model.FREQUENCY_SCOPE_RANK_COLUMN,
-            model.FREQUENCY_PRIOR_POSITIVE_COLUMN,
-        }
+        derived = frequency_group_options(previous_kind, configured_frequency_column)
         return [dimension for dimension in group_by if dimension not in derived]
     return list(group_by)
 
@@ -4812,6 +4818,7 @@ __all__ = [
     "filter_rows_from_expression",
     "first_filter_expression",
     "float_in_range",
+    "frequency_group_options",
     "frequency_response_states_for_edit",
     "funnel_stage_names",
     "generated_catalog_id",

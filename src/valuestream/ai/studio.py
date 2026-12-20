@@ -237,7 +237,10 @@ _PROCESSOR_KIND_DICTIONARY: dict[str, Any] = {
         "authoring": (
             "requires a decision source with customer, interaction, action, integer rank, and a "
             "decision timestamp; time.grain must be daily and frequency_column must appear in "
-            "group_by; ScopeRank and PriorPositive are optional derived dimensions"
+            "group_by; ScopeRank and PriorPositive are optional derived dimensions. "
+            "Exact windows also support ConsecutiveNonResponses (prior misses, capped at 5, "
+            "reset by a response) and TimeSinceLastExposure (no prior, <6h, 6 to <24h, 24h+). "
+            "Compare absolute CTR and impression counts at the same grain."
         ),
         "canonical_states": ["Positives", "Negatives"],
         "states_rule": (

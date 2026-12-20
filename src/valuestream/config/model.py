@@ -439,8 +439,11 @@ class OutcomeSpec(_StrictModel):
 # number-of-impressions column (``frequency_column``) joins them per processor.
 FREQUENCY_SCOPE_RANK_COLUMN = "ScopeRank"
 FREQUENCY_PRIOR_POSITIVE_COLUMN = "PriorPositive"
+FREQUENCY_STREAK_COLUMN = "ConsecutiveNonResponses"
+FREQUENCY_GAP_COLUMN = "TimeSinceLastExposure"
+FREQUENCY_EXACT_COLUMNS = frozenset({FREQUENCY_STREAK_COLUMN, FREQUENCY_GAP_COLUMN})
 FREQUENCY_RESPONSE_DERIVED_COLUMNS = frozenset(
-    {"Day", FREQUENCY_SCOPE_RANK_COLUMN, FREQUENCY_PRIOR_POSITIVE_COLUMN}
+    {"Day", FREQUENCY_SCOPE_RANK_COLUMN, FREQUENCY_PRIOR_POSITIVE_COLUMN, *FREQUENCY_EXACT_COLUMNS}
 )
 
 
@@ -837,6 +840,11 @@ class FrequencyResponseProcessor(_ProcessorBase):
                 "rank, decision-time, or outcome columns: " + ", ".join(bound_scope)
             )
         if self.window_granularity == "daily":
+            if FREQUENCY_EXACT_COLUMNS.intersection(self.group_by):
+                raise ValueError(
+                    "ConsecutiveNonResponses and TimeSinceLastExposure require "
+                    "window_granularity 'exact' because daily history loses contact order"
+                )
             if self.window_hours % 24 != 0:
                 raise ValueError(
                     "frequency_response daily window granularity requires window_hours "
@@ -1674,11 +1682,14 @@ class Catalog(_StrictModel):
 
 __all__ = [
     "DEFAULT_STATE_PARAMETERS",
+    "FREQUENCY_EXACT_COLUMNS",
+    "FREQUENCY_GAP_COLUMN",
     "FREQUENCY_PRIOR_POSITIVE_COLUMN",
     "FREQUENCY_RESPONSE_DERIVED_COLUMNS",
     "FREQUENCY_RESPONSE_RETIRED_STATES",
     "FREQUENCY_RESPONSE_STATES",
     "FREQUENCY_SCOPE_RANK_COLUMN",
+    "FREQUENCY_STREAK_COLUMN",
     "ApproxDistinctCountMetric",
     "BinaryOutcomeProcessor",
     "Calendar",

@@ -1014,6 +1014,8 @@ processors:
       - ExposureBucket
       - ScopeRank                    # optional derived dimension
       - PriorPositive                # optional derived dimension
+      - ConsecutiveNonResponses      # optional, exact only, 5 means 5+
+      - TimeSinceLastExposure        # optional, exact only, four time bands
     states:
       Positives: {type: count, outcome: positive}
       Negatives: {type: count, outcome: negative}
@@ -1045,9 +1047,9 @@ decision-time, or outcome bindings, and it is separate from the published
 `group_by`. Rows with a null scope value cannot form a contact and are dropped.
 
 The processor derives `Day`, the configured number-of-impressions column
-(`frequency_column`), `ScopeRank`, and `PriorPositive`; the other group-by
-columns must be present after source transforms. The frequency column must be
-in `group_by`; `ScopeRank` and `PriorPositive` are optional. The transformed
+(`frequency_column`), `ScopeRank`, `PriorPositive`, `ConsecutiveNonResponses`
+and `TimeSinceLastExposure`. Other group-by columns must be present after
+source transforms. Only the frequency column is required in `group_by`. The transformed
 source must not already contain any of the derived names. Raw bindings may not
 use the reserved `__valuestream_` prefix or a derived name. `rank` must have an
 integer dtype; configure strict source casts when the raw export uses text
@@ -1059,12 +1061,15 @@ decision time, the current/history marker, raw report group fields, and the
 internal rank, positive flag, and row-order fields needed for sequencing. The
 exact-window Polars and DuckDB plans, and the daily DuckDB plan, omit the
 `ScopeRank` and `PriorPositive` window calculations when those optional
-dimensions are not published in `group_by`.
+dimensions are not published in `group_by`. The two exact-only dimensions
+also run only when selected. Both reuse the existing exact checkpoint.
+Each extra grouping can increase aggregate size and query time. Changing
+`group_by` requires rebuilding this processor's aggregates from source.
 
 A processor-level `filter` runs on transformed source rows before contacts,
 number-of-impressions buckets, or derived columns exist. It may reference only
-raw/transformed source fields—not `Day`, the frequency column, `ScopeRank`, or
-`PriorPositive`. Canonical states do not accept state-level `where` expressions
+raw/transformed source fields. Filter derived dimensions at query time.
+Canonical states do not accept state-level `where` expressions
 or any other extra settings.
 
 Catalogs written for the retired rank-2 opportunity contract fail validation
@@ -1144,6 +1149,21 @@ The two modes implement the same following rules:
 5. `PriorPositive` is true when an earlier contact in the same window, for the
    same customer, action, and `scope_by` values, was positive. The contact's
    own outcome and later contacts never count.
+6. `ConsecutiveNonResponses` counts consecutive negative contacts immediately
+   before the current one for that customer, action and scope, at any rank.
+   Stop at the last positive or the start of the window, whichever is later.
+   The published count is capped at 5 independently of `max_frequency`.
+   For outcomes miss, miss, click, miss, the counts are 0, 1, 2, 0.
+   A click contributes to the rate at the length of the run it ends.
+7. `TimeSinceLastExposure` measures elapsed time from the immediately preceding
+   contact in the same sequence, regardless of its outcome. Published values
+   are `0. No prior exposure`, `1. Under 6h`, `2. 6 to <24h`, and `3. 24h+`.
+   An earlier contact at the same second belongs in the under-6h band.
+   A gap equal to or longer than `window_hours` means no prior exposure
+   in this window. Contacts before the selected report dates can still qualify.
+
+Both sequence dimensions require `window_granularity: exact`. Daily history
+loses the ordering and elapsed time needed across midnight.
 
 The fixed window makes the x-axis reproducible. It is not a calendar-week
 bucket and it does not reset at midnight or on Monday.
@@ -1160,6 +1180,36 @@ likely is a response to the N-th?", which is the decision a frequency cap
 makes. Keep `scope_by` fields apart in reports, because channel and placement
 rates can differ tenfold and a pooled curve then mostly shows their mix. The
 curves are observational, not a causal estimate of wearout.
+
+For cooldown analysis, group the engagement rate and the impression count
+by the same two dimensions. Compare gaps within one run length and check
+the number of observations in each cell. Run length zero combines first
+exposures in the window and repeats immediately after a positive. The gap
+dimension separates them. An empty cell has no observed rate. Keep earlier
+responders when studying resets, or filter `PriorPositive: false` for first
+responses only. Test a proposed suppression rule against a holdout.
+
+Example tiles for a catalog with the formulas below and both dimensions enabled:
+
+```yaml
+tiles:
+  - id: engagement_by_run_and_gap
+    title: Click rate by prior unanswered impressions and spacing
+    description: Compare click rates across gaps at the same run length, including earlier clickers. Five includes longer runs.
+    metric: EngagementRate
+    chart: heatmap
+    x: ConsecutiveNonResponses
+    y: TimeSinceLastExposure
+    value_format: percent
+  - id: impressions_by_run_and_gap
+    title: Impressions behind each click-rate cell
+    description: Check the number of impressions behind each rate using the same scope and filters.
+    metric: FrequencyImpressions
+    chart: heatmap
+    x: ConsecutiveNonResponses
+    y: TimeSinceLastExposure
+    value_format: integer
+```
 
 ### 10.5 Merge and derived KPIs
 
