@@ -14,6 +14,12 @@ the home page. Serve them locally with `uv run mkdocs serve`.
 - [Replacement design](docs/design/replacement-design.md) — master design (storage, DSL, APIs)
 - [CLI reference](docs/reference/cli.md)
 
+## From Streams to Decisions on Medium
+
+1. [Don’t Store Every Event](https://medium.com/@gregorysen/from-streams-to-decisions-part-1-dont-store-every-event-e9062291e826)
+2. [Build the Metric Before the Dashboard](https://medium.com/@gregorysen/from-streams-to-decisions-part-2-build-the-metric-before-the-dashboard-c4f0ab3f44ae)
+3. [When Should We Stop Showing an Offer?](https://medium.com/@gregorysen/from-streams-to-decisions-part-3-when-should-we-stop-showing-an-offer-efc879ed398e)
+
 ## Quickstart
 
 Requires Python 3.13+ and [`uv`](https://docs.astral.sh/uv/).
