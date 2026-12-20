@@ -5248,7 +5248,9 @@ ephemeral bounded history frame or an exact persistent customer-sharded
 checkpoint. Counting keys are customer, action, and the configured <code>scope_by</code>
 fields. Every classified impression counts at its recorded rank. Optional
 <code>ScopeRank</code> and <code>PriorPositive</code> dimensions describe the action's rank within
-the decision scope and whether a prior impression in the window was positive. See
+the decision scope and whether a prior impression in the window was positive.
+Exact windows can also group by the preceding run of unanswered impressions
+and elapsed time since the previous impression. See
 the complete contract in <a href="../../reference/processors/#10-frequency_response-processor">Processor Specifications §10</a>.</p>
 <h4 id="numeric_distribution">numeric_distribution<a class="headerlink" href="#numeric_distribution" title="Permanent link">&para;</a></h4>
 <p>State per numeric column <code>&lt;prop&gt;</code>: <code>Count, Sum, Mean, Var, Min, Max, tdigest</code>.

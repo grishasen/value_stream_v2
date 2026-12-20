@@ -5102,6 +5102,8 @@ checkpoint that is never exposed to reports.</p>
 <span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ExposureBucket</span>
 <span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ScopeRank</span><span class="w">                    </span><span class="c1"># optional derived dimension</span>
 <span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">PriorPositive</span><span class="w">                </span><span class="c1"># optional derived dimension</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ConsecutiveNonResponses</span><span class="w">      </span><span class="c1"># optional, exact only, 5 means 5+</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">TimeSinceLastExposure</span><span class="w">        </span><span class="c1"># optional, exact only, four time bands</span>
 <span class="w">    </span><span class="nt">states</span><span class="p">:</span>
 <span class="w">      </span><span class="nt">Positives</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="nv">count</span><span class="p p-Indicator">,</span><span class="nt"> outcome</span><span class="p">:</span><span class="w"> </span><span class="nv">positive</span><span class="p p-Indicator">}</span>
 <span class="w">      </span><span class="nt">Negatives</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="nv">count</span><span class="p p-Indicator">,</span><span class="nt"> outcome</span><span class="p">:</span><span class="w"> </span><span class="nv">negative</span><span class="p p-Indicator">}</span>
@@ -5129,9 +5131,9 @@ everything. <code>scope_by</code> must not repeat the customer, interaction, act
 decision-time, or outcome bindings, and it is separate from the published
 <code>group_by</code>. Rows with a null scope value cannot form a contact and are dropped.</p>
 <p>The processor derives <code>Day</code>, the configured number-of-impressions column
-(<code>frequency_column</code>), <code>ScopeRank</code>, and <code>PriorPositive</code>; the other group-by
-columns must be present after source transforms. The frequency column must be
-in <code>group_by</code>; <code>ScopeRank</code> and <code>PriorPositive</code> are optional. The transformed
+(<code>frequency_column</code>), <code>ScopeRank</code>, <code>PriorPositive</code>, <code>ConsecutiveNonResponses</code>
+and <code>TimeSinceLastExposure</code>. Other group-by columns must be present after
+source transforms. Only the frequency column is required in <code>group_by</code>. The transformed
 source must not already contain any of the derived names. Raw bindings may not
 use the reserved <code>__valuestream_</code> prefix or a derived name. <code>rank</code> must have an
 integer dtype; configure strict source casts when the raw export uses text
@@ -5142,11 +5144,14 @@ decision time, the current/history marker, raw report group fields, and the
 internal rank, positive flag, and row-order fields needed for sequencing. The
 exact-window Polars and DuckDB plans, and the daily DuckDB plan, omit the
 <code>ScopeRank</code> and <code>PriorPositive</code> window calculations when those optional
-dimensions are not published in <code>group_by</code>.</p>
+dimensions are not published in <code>group_by</code>. The two exact-only dimensions
+also run only when selected. Both reuse the existing exact checkpoint.
+Each extra grouping can increase aggregate size and query time. Changing
+<code>group_by</code> requires rebuilding this processor's aggregates from source.</p>
 <p>A processor-level <code>filter</code> runs on transformed source rows before contacts,
 number-of-impressions buckets, or derived columns exist. It may reference only
-raw/transformed source fields—not <code>Day</code>, the frequency column, <code>ScopeRank</code>, or
-<code>PriorPositive</code>. Canonical states do not accept state-level <code>where</code> expressions
+raw/transformed source fields. Filter derived dimensions at query time.
+Canonical states do not accept state-level <code>where</code> expressions
 or any other extra settings.</p>
 <p>Catalogs written for the retired rank-2 opportunity contract fail validation
 with a migration hint: <code>alternative_group_by</code> became <code>scope_by</code>;
@@ -5218,7 +5223,21 @@ on this pipeline working set.</p>
 <li><code>PriorPositive</code> is true when an earlier contact in the same window, for the
    same customer, action, and <code>scope_by</code> values, was positive. The contact's
    own outcome and later contacts never count.</li>
+<li><code>ConsecutiveNonResponses</code> counts consecutive negative contacts immediately
+   before the current one for that customer, action and scope, at any rank.
+   Stop at the last positive or the start of the window, whichever is later.
+   The published count is capped at 5 independently of <code>max_frequency</code>.
+   For outcomes miss, miss, click, miss, the counts are 0, 1, 2, 0.
+   A click contributes to the rate at the length of the run it ends.</li>
+<li><code>TimeSinceLastExposure</code> measures elapsed time from the immediately preceding
+   contact in the same sequence, regardless of its outcome. Published values
+   are <code>0. No prior exposure</code>, <code>1. Under 6h</code>, <code>2. 6 to &lt;24h</code>, and <code>3. 24h+</code>.
+   An earlier contact at the same second belongs in the under-6h band.
+   A gap equal to or longer than <code>window_hours</code> means no prior exposure
+   in this window. Contacts before the selected report dates can still qualify.</li>
 </ol>
+<p>Both sequence dimensions require <code>window_granularity: exact</code>. Daily history
+loses the ordering and elapsed time needed across midnight.</p>
 <p>The fixed window makes the x-axis reproducible. It is not a calendar-week
 bucket and it does not reset at midnight or on Monday.</p>
 <h3 id="104-reading-the-curves">10.4 Reading the curves<a class="headerlink" href="#104-reading-the-curves" title="Permanent link">&para;</a></h3>
@@ -5232,6 +5251,32 @@ likely is a response to the N-th?", which is the decision a frequency cap
 makes. Keep <code>scope_by</code> fields apart in reports, because channel and placement
 rates can differ tenfold and a pooled curve then mostly shows their mix. The
 curves are observational, not a causal estimate of wearout.</p>
+<p>For cooldown analysis, group the engagement rate and the impression count
+by the same two dimensions. Compare gaps within one run length and check
+the number of observations in each cell. Run length zero combines first
+exposures in the window and repeats immediately after a positive. The gap
+dimension separates them. An empty cell has no observed rate. Keep earlier
+responders when studying resets, or filter <code>PriorPositive: false</code> for first
+responses only. Test a proposed suppression rule against a holdout.</p>
+<p>Example tiles for a catalog with the formulas below and both dimensions enabled:</p>
+<div class="highlight"><pre><span></span><code><span class="nt">tiles</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">engagement_by_run_and_gap</span>
+<span class="w">    </span><span class="nt">title</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Click rate by prior unanswered impressions and spacing</span>
+<span class="w">    </span><span class="nt">description</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Compare click rates across gaps at the same run length, including earlier clickers. Five includes longer runs.</span>
+<span class="w">    </span><span class="nt">metric</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">EngagementRate</span>
+<span class="w">    </span><span class="nt">chart</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">heatmap</span>
+<span class="w">    </span><span class="nt">x</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ConsecutiveNonResponses</span>
+<span class="w">    </span><span class="nt">y</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">TimeSinceLastExposure</span>
+<span class="w">    </span><span class="nt">value_format</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">percent</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">impressions_by_run_and_gap</span>
+<span class="w">    </span><span class="nt">title</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Impressions behind each click-rate cell</span>
+<span class="w">    </span><span class="nt">description</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Check the number of impressions behind each rate using the same scope and filters.</span>
+<span class="w">    </span><span class="nt">metric</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">FrequencyImpressions</span>
+<span class="w">    </span><span class="nt">chart</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">heatmap</span>
+<span class="w">    </span><span class="nt">x</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ConsecutiveNonResponses</span>
+<span class="w">    </span><span class="nt">y</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">TimeSinceLastExposure</span>
+<span class="w">    </span><span class="nt">value_format</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">integer</span>
+</code></pre></div>
 <h3 id="105-merge-and-derived-kpis">10.5 Merge and derived KPIs<a class="headerlink" href="#105-merge-and-derived-kpis" title="Permanent link">&para;</a></h3>
 <p>All stored states merge by addition. Canonical formulas include:</p>
 <div class="highlight"><pre><span></span><code>engagement rate = Positives / (Positives + Negatives)
