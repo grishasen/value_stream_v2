@@ -2269,6 +2269,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Optional catalog authoring">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#metric-and-tile-descriptions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Metric and tile descriptions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#authoring-help-and-review" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Authoring help and review
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
         
       </ul>
@@ -2801,6 +2829,34 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Optional catalog authoring">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#metric-and-tile-descriptions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Metric and tile descriptions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#authoring-help-and-review" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Authoring help and review
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
         
       </ul>
@@ -3273,8 +3329,12 @@ aggregate readiness separately after apply. See the <a href="../../guides/users/
 </tbody>
 </table>
 <p>The authoring server adds <code>valuestream-catalog-authoring</code> to the
-<a href="#agent-skills">agent skills</a>. Clients supporting only MCP tools can follow
-server instructions and call <code>catalog_authoring_help</code>.</p>
+<a href="#agent-skills">agent skills</a>. Clients supporting only MCP tools receive
+the identical packaged Markdown in <code>authoring_guidance</code> from
+<code>catalog_authoring_help(topic="workflow")</code>, <code>catalog_draft_create</code> and
+<code>catalog_draft_open</code> over stdio and HTTP. Help for a named metric kind or
+chart kind also returns focused <code>description_guidance</code>. Restart the server
+after upgrading the package to load the updated skill and tool definitions.</p>
 <p>Use help topic <code>template</code> to list named templates and inspect their default
 bindings. Both templates group by day and the column bound to <code>channel</code>, which
 can also be a region. For string dates supply the observed format (the default
@@ -3287,6 +3347,23 @@ approximate distinct counts over classified interactions. Volume counts all rows
 Bind other labels using <code>outcomes.positive</code>, <code>negative</code> and <code>conversion</code>.
 The template's preview arguments cover its metrics and tiles. Extend them when
 the user's request includes custom objects.</p>
+<h4 id="metric-and-tile-descriptions">Metric and tile descriptions<a class="headerlink" href="#metric-and-tile-descriptions" title="Permanent link">&para;</a></h4>
+<p>The authoring skill requests <code>require_descriptions=true</code> in
+<code>catalog_draft_preview</code>, as does the preview suggested by both named templates.
+This check applies to new and changed metrics and tiles of the active source.
+An empty description or one that only repeats the ID, label, title or tile's
+metric name produces an issue and no review token. It also invalidates a
+previous token. The check works in compact and full previews. The argument
+defaults to false for compatibility with existing direct clients.</p>
+<p>The check cannot judge business meaning. The authoring agent compares similar
+questions against the preview before seeking approval. Metric descriptions
+identify the selection rule, population, calculation, required filters, grain,
+outputs, units and limitations. Tile descriptions explain the specific question,
+authored filters, grouping, comparison and displayed scale. Templates use the
+bound columns and outcome classes. Review the generated text again after
+customizing a calculation or chart. Existing published catalogs keep their
+descriptions until edited.</p>
+<h4 id="authoring-help-and-review">Authoring help and review<a class="headerlink" href="#authoring-help-and-review" title="Permanent link">&para;</a></h4>
 <p>The <code>workflow</code> topic describes the edit and review sequence. Use <code>transform</code>,
 <code>processor</code>, <code>state</code>, <code>metric</code> or <code>chart</code> for the corresponding discriminator's
 validation schema. Use <code>expression</code>, <code>operation</code> or <code>recipe</code> for exact DSL shapes,
@@ -3354,6 +3431,10 @@ catalog YAML) and <code>valuestream://dashboards</code> (the dashboard manifest 
 JSON) — and two prompts, <code>explore_workspace</code> and <code>starter_questions</code>.</p>
 <h2 id="reading-a-dashboard-through-the-tools">Reading a Dashboard Through the Tools<a class="headerlink" href="#reading-a-dashboard-through-the-tools" title="Permanent link">&para;</a></h2>
 <p><code>dashboard_list</code> returns the ids that <code>tile_query</code> and <code>kpi_query</code> take.
+Both queries return the authored tile <code>description</code>. The dashboard manifest
+and <code>tile_query</code> expose <code>chart_fields.scale_mode</code>. For <code>index_100</code> and
+<code>percent_change</code> the rows retain the metric's underlying units. Use
+<code>render="spec"</code> to read the values plotted relative to each series' baseline.
 A tile is not just a metric query: the tile tools apply its authored filters,
 infer its grain and group-by from the chart, join a combo's secondary metric,
 and remap a histogram's property to its distribution metric, so the numbers
