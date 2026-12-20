@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="392" viewBox="0 0 780 392" role="img" aria-labelledby="title description">
+  <title id="title">Clicks on repeated cabin upgrade offers</title>
+  <desc id="description">Fictional click-through rates by impression number. From the third to the fourth impression, overall CTR stays at 4% while CTR among passengers with no earlier click drops from 2.5% to 0.5%.</desc>
+  <rect width="780" height="392" fill="#fff"/>
+  <g font-family="Arial, Helvetica, sans-serif" font-size="18" fill="#24364a">
+    <text x="24" y="34" font-weight="bold">Click-through rate</text>
+    <g stroke="#d7e0e7">
+      <path d="M78 72H578 M78 120H578 M78 168H578 M78 216H578 M78 264H578"/>
+      <path d="M78 312H578" stroke="#8697a8"/>
+    </g>
+    <g text-anchor="end">
+      <text x="58" y="78">5%</text>
+      <text x="58" y="126">4%</text>
+      <text x="58" y="174">3%</text>
+      <text x="58" y="222">2%</text>
+      <text x="58" y="270">1%</text>
+      <text x="58" y="318">0%</text>
+    </g>
+    <g text-anchor="middle">
+      <text x="78" y="340">1</text>
+      <text x="203" y="340">2</text>
+      <text x="328" y="340">3</text>
+      <text x="453" y="340">4</text>
+      <text x="578" y="340">5</text>
+      <text x="328" y="374" font-weight="bold">Impression number</text>
+    </g>
+    <g fill="#0072b2">
+      <path d="M78 72L203 96L328 120H453L578 110.4" stroke="#0072b2" stroke-width="4" fill="none"/>
+      <circle cx="78" cy="72" r="8"/>
+      <circle cx="203" cy="96" r="6"/>
+      <circle cx="328" cy="120" r="6"/>
+      <circle cx="453" cy="120" r="6"/>
+      <circle cx="578" cy="110.4" r="6"/>
+      <text x="598" y="105" font-weight="bold">All impressions</text>
+      <text x="598" y="129">4.2%</text>
+    </g>
+    <g fill="#ac4700">
+      <path d="M78 72L203 144L328 192L453 288L578 292.8" stroke="#c45200" stroke-width="4" stroke-dasharray="10 6" fill="none"/>
+      <path d="M78 66l6 6-6 6-6-6z" stroke="white" stroke-width="1.5"/>
+      <path d="M203 136l8 8-8 8-8-8z M328 184l8 8-8 8-8-8z M453 280l8 8-8 8-8-8z M578 284.8l8 8-8 8-8-8z"/>
+      <text x="598" y="286" font-weight="bold">No earlier click</text>
+      <text x="598" y="310">0.4%</text>
+    </g>
+  </g>
+</svg>

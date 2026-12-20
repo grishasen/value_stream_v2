@@ -123,6 +123,7 @@ nav:
   - Articles:
       - From streams to decisions — Part 1: articles/from-streams-to-decisions-part-1/index.md
       - From streams to decisions — Part 2: articles/from-streams-to-decisions-part-2/index.md
+      - From streams to decisions — Part 3: articles/from-streams-to-decisions-part-3/index.md
   - Design docs:
       - Replacement design: design/replacement-design.md
       - Configuration Builder audit plan: design/configuration-builder-audit.md

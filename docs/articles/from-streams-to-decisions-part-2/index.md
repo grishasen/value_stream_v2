@@ -323,6 +323,6 @@ A trustworthy KPI has a traceable path: a decision motivates a business definiti
 
 Exact state, probabilistic sketches, and statistical inference each have a place. The useful question is not simply whether a result is approximate. It is **what was preserved, what was estimated, and whether that is sufficient for the decision**.
 
-The next article will follow these metrics into reports: filters, time comparisons, KPI cards, tables, and charts that share the same calculation contract.
+In [Part 3](../from-streams-to-decisions-part-3/index.md), a ferry operator follows those metrics through KPI cards, time comparisons, and response curves to answer a practical question. After three unanswered offers, should a passenger see a fourth?
 
 The guiding question from Part 1 now has a practical companion: what is the smallest durable state that preserves the decision—and can we explain every step from that state to the number on the screen?

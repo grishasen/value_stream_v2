@@ -50,6 +50,7 @@ than through per-role copies of the same content.
 
 - [From Streams to Decisions, Part 1: Don’t Store Every Event](articles/from-streams-to-decisions-part-1/index.md)
 - [From Streams to Decisions, Part 2: Build the Metric Before the Dashboard](articles/from-streams-to-decisions-part-2/index.md)
+- [From Streams to Decisions, Part 3: When Should We Stop Showing an Offer?](articles/from-streams-to-decisions-part-3/index.md)
 
 ## The Docs Are the Spec
 

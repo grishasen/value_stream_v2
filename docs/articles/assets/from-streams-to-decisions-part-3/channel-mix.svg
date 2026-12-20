@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="386" viewBox="0 0 780 386" role="img" aria-labelledby="title description">
+  <title id="title">Click-through rate and channel mix</title>
+  <desc id="description">Trip planner CTR rises from 6% to 6.5% and port kiosk CTR from 1% to 1.5%. Overall CTR falls from 5% to 3.5% as kiosks grow from 20% to 60% of outcomes.</desc>
+  <rect width="780" height="386" fill="#fff"/>
+  <g font-family="Arial, Helvetica, sans-serif" font-size="18" fill="#24364a">
+    <text x="24" y="34" font-weight="bold">CTR</text>
+    <g text-anchor="middle">
+      <text x="240" y="34">Earlier month</text>
+      <text x="570" y="34">Later month</text>
+    </g>
+    <path d="M240 54V250 M570 54V250" stroke="#d7e0e7"/>
+    <g fill="#0072b2">
+      <text x="24" y="98">Trip planner</text>
+      <text x="218" y="98" text-anchor="end">6.0%</text>
+      <path d="M240 92L570 78" stroke="#0072b2" stroke-width="4"/>
+      <circle cx="240" cy="92" r="6"/>
+      <circle cx="570" cy="78" r="6"/>
+      <text x="592" y="84">6.5%</text>
+    </g>
+    <g font-weight="bold">
+      <text x="24" y="126">All channels</text>
+      <text x="218" y="126" text-anchor="end">5.0%</text>
+      <path d="M240 120L570 162" stroke="#24364a" stroke-width="4"/>
+      <rect x="234" y="114" width="12" height="12"/>
+      <rect x="564" y="156" width="12" height="12"/>
+      <text x="592" y="168">3.5%</text>
+    </g>
+    <g fill="#ac4700">
+      <text x="24" y="238">Port kiosk</text>
+      <text x="218" y="238" text-anchor="end">1.0%</text>
+      <path d="M240 232L570 218" stroke="#c45200" stroke-width="4" stroke-dasharray="10 6"/>
+      <path d="M240 224l8 8-8 8-8-8z M570 210l8 8-8 8-8-8z"/>
+      <text x="592" y="224">1.5%</text>
+    </g>
+    <path d="M24 266H756" stroke="#d7e0e7"/>
+    <text x="24" y="299" font-weight="bold">Share of outcomes</text>
+    <rect x="420" y="285" width="16" height="16" fill="#0072b2"/>
+    <text x="446" y="299">Trip planner</text>
+    <rect x="594" y="285" width="16" height="16" fill="#ac4700"/>
+    <text x="620" y="299">Port kiosk</text>
+    <g fill="#0072b2">
+      <rect x="90" y="318" width="240" height="44"/>
+      <rect x="420" y="318" width="120" height="44"/>
+    </g>
+    <g fill="#ac4700">
+      <rect x="330" y="318" width="60" height="44"/>
+      <rect x="540" y="318" width="180" height="44"/>
+    </g>
+    <g fill="#fff" text-anchor="middle" font-weight="bold">
+      <text x="210" y="346">80%</text>
+      <text x="360" y="346">20%</text>
+      <text x="480" y="346">40%</text>
+      <text x="630" y="346">60%</text>
+    </g>
+  </g>
+</svg>
