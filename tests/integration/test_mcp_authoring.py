@@ -163,6 +163,12 @@ async def test_sample_to_catalog_to_aggregate_query(
         )
         validated = await _call(client, "catalog_draft_validate", {"draft_id": draft_id})
         assert validated["ok"], validated["issues"]
+        missing = await _call(
+            client, "catalog_draft_preview", {"draft_id": draft_id, "require_descriptions": True}
+        )
+        assert not missing["ok"]
+        assert missing["review_token"] is None
+        assert any("by_region" in issue for issue in missing["issues"])
         reviewed = await _call(client, "catalog_draft_preview", {"draft_id": draft_id})
         assert reviewed["changes"]["sources"]["added"] == ["sample"]
         assert reviewed["changes"]["tiles"]["added"]
@@ -227,6 +233,12 @@ async def test_client_builds_ih_dashboard_from_mcp_help(tmp_path: Path) -> None:
         help_request = created["help_call"]
         workflow = await _call(client, help_request["tool"], help_request["arguments"])
         assert "daily_rows" in workflow["daily_count"]
+        assert workflow["authoring_guidance"] == created["authoring_guidance"]
+        for topic, name in (("metric", "formula"), ("chart", "line")):
+            help_data = await _call(
+                client, "catalog_authoring_help", {"topic": topic, "name": name}
+            )
+            assert help_data["description_guidance"]
         daily = (
             await _call(
                 client,
@@ -365,6 +377,9 @@ async def test_skill_discovery_and_bound_template(tmp_path: Path, transport: str
             "catalog_draft_create",
             {"sample_path": "data/events.parquet", "source_id": "events"},
         )
+        workflow = await _call(client, "catalog_authoring_help", {"topic": "workflow"})
+        assert workflow["authoring_guidance"].encode() == content
+        assert draft["authoring_guidance"].encode() == content
         handle = {"draft_id": draft["draft_id"]}
         expected_metrics = ["CTR", "ConversionRate", "RocAuc", "UniqueVisitors", "UniqueActions"]
         expected_tiles = [f"events_overview/overview/{metric}_day" for metric in expected_metrics]
@@ -428,6 +443,33 @@ async def test_skill_discovery_and_bound_template(tmp_path: Path, transport: str
             assert "label in (visit, sale, lost)" in descriptions[name]
         assert "distinct person" in descriptions["UniqueVisitors"]
         assert "distinct offer" in descriptions["UniqueActions"]
+        published = await _call(client, "dashboard_list", {"dashboard_id": "events_overview"})
+        tiles = {t["id"]: t for t in published["dashboards"][0]["pages"][0]["tiles"]}
+        assert all(t["description"] != t["title"] for t in tiles.values())
+        for name in expected_metrics:
+            card = tiles[f"{name}_total"]["description"]
+            line = tiles[f"{name}_day"]["description"]
+            assert card != line
+            assert "via" in card
+            assert "via" in line
+            assert "pyChannel" not in card + line
+        assert "visit, sale" in tiles["CTR_day"]["description"]
+        assert "prediction" in tiles["RocAuc_total"]["description"]
+        assert "person" in tiles["UniqueVisitors_day"]["description"]
+        assert "offer" in tiles["UniqueActions_total"]["description"]
+        daily = await _call(
+            client,
+            "tile_query",
+            {"dashboard_id": "events_overview", "page_id": "overview", "tile_id": "CTR_day"},
+        )
+        assert daily["description"] == tiles["CTR_day"]["description"]
+        assert daily["chart_fields"]["scale_mode"] == tiles["CTR_day"]["chart_fields"]["scale_mode"]
+        total = await _call(
+            client,
+            "kpi_query",
+            {"dashboard_id": "events_overview", "page_id": "overview", "tile_id": "CTR_total"},
+        )
+        assert total["description"] == tiles["CTR_total"]["description"]
         for name, value in zip(expected_metrics, [0.5, 0.25, 1, 2, 3], strict=True):
             query = await _call(client, "metric_query", {"metric": name})
             assert query["rows"][0][name] == pytest.approx(value, abs=0.02)
@@ -505,6 +547,7 @@ async def _exercise_ctr_edit(
             {"source_id": source, "metric": "CTR", "approved_fields": frame.columns},
         )
         assert opened["stage"] == "opened"
+        assert opened["authoring_guidance"] == draft["authoring_guidance"]
         assert "catalog" not in opened
         old = opened["metric_context"]
         assert set(old["processor_metrics"]) == {"CTR", "UniqueVisitors", "UniqueActions"}

@@ -15,7 +15,7 @@ from valuestream.ai.catalog_templates import (
     TemplateBindings,
     TemplateName,
 )
-from valuestream.mcp.authoring_help import HelpTopic, authoring_help, help_call
+from valuestream.mcp.authoring_help import AUTHORING_GUIDANCE, HelpTopic, authoring_help, help_call
 
 
 def register_authoring_tools(
@@ -43,7 +43,8 @@ def register_authoring_tools(
     ) -> dict[str, Any]:
         """Look up the live catalog contract before guessing or reading repository files.
 
-        Start with workflow for the editing sequence. For example request topic=metric
+        Start with workflow for the authoring skill and description requirements.
+        For example request topic=metric
         and name=curve_from_digests for ROC AUC, or topic=chart and name=line.
         Examples use sample field names; bind them to the approved fields of your draft.
         """
@@ -115,14 +116,17 @@ def register_authoring_tools(
         """
         return guarded(
             "catalog_draft_create",
-            lambda: authoring.create(
-                sample_path,
-                source_id=source_id,
-                user_goals=user_goals,
-                include_studio_prompt=include_studio_prompt,
-                limit=limit,
-                approved_fields=approved_fields,
-            ),
+            lambda: {
+                "authoring_guidance": AUTHORING_GUIDANCE,
+                **authoring.create(
+                    sample_path,
+                    source_id=source_id,
+                    user_goals=user_goals,
+                    include_studio_prompt=include_studio_prompt,
+                    limit=limit,
+                    approved_fields=approved_fields,
+                ),
+            },
         )
 
     @mcp.tool(annotations=draft_write)
@@ -156,13 +160,16 @@ def register_authoring_tools(
         """
         return guarded(
             "catalog_draft_open",
-            lambda: authoring.open_existing(
-                source_id,
-                metric=metric,
-                sample_path=sample_path,
-                approved_fields=approved_fields,
-                limit=limit,
-            ),
+            lambda: {
+                "authoring_guidance": AUTHORING_GUIDANCE,
+                **authoring.open_existing(
+                    source_id,
+                    metric=metric,
+                    sample_path=sample_path,
+                    approved_fields=approved_fields,
+                    limit=limit,
+                ),
+            },
         )
 
     @mcp.tool(annotations=draft_write)
@@ -271,6 +278,12 @@ def register_authoring_tools(
             Field(description="Required dashboard/page/tile IDs for the sampled source."),
         ] = None,
         *,
+        require_descriptions: Annotated[
+            bool,
+            Field(
+                description="Check new or changed metrics and tiles for missing or name-only descriptions before issuing a token."
+            ),
+        ] = False,
         compact: Annotated[
             bool,
             Field(
@@ -291,6 +304,7 @@ def register_authoring_tools(
                     draft_id,
                     expected_metrics=expected_metrics,
                     expected_tiles=expected_tiles,
+                    require_descriptions=require_descriptions,
                     compact=compact,
                 )
             ),

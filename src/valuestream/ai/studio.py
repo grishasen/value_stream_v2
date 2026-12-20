@@ -132,7 +132,7 @@ _CATALOG_SCHEMA_DICTIONARY: dict[str, Any] = {
             "processor": "existing processor id",
             "kind": "one metric kind from metric_kind_dictionary",
             "description": (
-                "For each new metric, write concise business guidance in its own description "
+                "For each new metric, write self-contained guidance in its own description "
                 f"field in metrics.yaml. {METRIC_DESCRIPTION_GUIDE} "
                 "Adapt the recipe wording to approved bindings and existing metric IDs. "
                 "Leave unsupported details "
@@ -174,8 +174,9 @@ _CATALOG_SCHEMA_DICTIONARY: dict[str, Any] = {
             "metric": "existing metric id",
             "chart": "one chart kind from chart_required_field_dictionary",
             "description": (
-                "State the question this tile answers, who qualifies and how to read the units. "
-                "For an index, identify the baseline and explain what 100 means. "
+                "Describe every tile, including cards. State the question, fixed filters, grouping, "
+                "output, units and what one point means. Explain any comparison period or target. "
+                "For an index, identify the baseline per series and explain what 100 means. "
                 "When tiles share a metric, explain when to choose the other view."
             ),
             "placement": "content or kpi_strip; kpi_strip requires chart=kpi_card",

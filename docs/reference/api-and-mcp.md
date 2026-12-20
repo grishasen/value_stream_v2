@@ -246,8 +246,12 @@ aggregate readiness separately after apply. See the [bootstrap workflow](../guid
 | `catalog_draft_discard` | Releases the in-memory draft without altering workspace files |
 
 The authoring server adds `valuestream-catalog-authoring` to the
-[agent skills](#agent-skills). Clients supporting only MCP tools can follow
-server instructions and call `catalog_authoring_help`.
+[agent skills](#agent-skills). Clients supporting only MCP tools receive
+the identical packaged Markdown in `authoring_guidance` from
+`catalog_authoring_help(topic="workflow")`, `catalog_draft_create` and
+`catalog_draft_open` over stdio and HTTP. Help for a named metric kind or
+chart kind also returns focused `description_guidance`. Restart the server
+after upgrading the package to load the updated skill and tool definitions.
 
 Use help topic `template` to list named templates and inspect their default
 bindings. Both templates group by day and the column bound to `channel`, which
@@ -261,6 +265,27 @@ approximate distinct counts over classified interactions. Volume counts all rows
 Bind other labels using `outcomes.positive`, `negative` and `conversion`.
 The template's preview arguments cover its metrics and tiles. Extend them when
 the user's request includes custom objects.
+
+#### Metric and tile descriptions
+
+The authoring skill requests `require_descriptions=true` in
+`catalog_draft_preview`, as does the preview suggested by both named templates.
+This check applies to new and changed metrics and tiles of the active source.
+An empty description or one that only repeats the ID, label, title or tile's
+metric name produces an issue and no review token. It also invalidates a
+previous token. The check works in compact and full previews. The argument
+defaults to false for compatibility with existing direct clients.
+
+The check cannot judge business meaning. The authoring agent compares similar
+questions against the preview before seeking approval. Metric descriptions
+identify the selection rule, population, calculation, required filters, grain,
+outputs, units and limitations. Tile descriptions explain the specific question,
+authored filters, grouping, comparison and displayed scale. Templates use the
+bound columns and outcome classes. Review the generated text again after
+customizing a calculation or chart. Existing published catalogs keep their
+descriptions until edited.
+
+#### Authoring help and review
 
 The `workflow` topic describes the edit and review sequence. Use `transform`,
 `processor`, `state`, `metric` or `chart` for the corresponding discriminator's
@@ -340,6 +365,10 @@ JSON) — and two prompts, `explore_workspace` and `starter_questions`.
 ## Reading a Dashboard Through the Tools
 
 `dashboard_list` returns the ids that `tile_query` and `kpi_query` take.
+Both queries return the authored tile `description`. The dashboard manifest
+and `tile_query` expose `chart_fields.scale_mode`. For `index_100` and
+`percent_change` the rows retain the metric's underlying units. Use
+`render="spec"` to read the values plotted relative to each series' baseline.
 A tile is not just a metric query: the tile tools apply its authored filters,
 infer its grain and group-by from the chart, join a combo's secondary metric,
 and remap a histogram's property to its distribution metric, so the numbers

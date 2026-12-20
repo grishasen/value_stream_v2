@@ -41,6 +41,7 @@ _CHART_FIELDS = (
     "lower_output",
     "upper_output",
     "metric_output",
+    "scale_mode",
     "property",
     "value_format",
     "goal_line",

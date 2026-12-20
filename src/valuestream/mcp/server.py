@@ -814,7 +814,9 @@ def create_server(  # noqa: PLR0915 - one function body per registered tool
 
         This runs the tile exactly as the report page runs it, including its
         authored filters, inferred grain and group-by, combo secondary metric
-        and histogram property remap, so the numbers match what a user sees.
+        and histogram property remap. Read the tile description and chart_fields.scale_mode.
+        Rows contain the underlying values. For index_100 or percent_change read
+        displayed values from render="spec" instead of recalculating the rows.
         Page filters are applied where the tile supports them and reported in
         `ignored_filters` where it does not. Get ids from dashboard_list.
 
@@ -862,6 +864,7 @@ def create_server(  # noqa: PLR0915 - one function body per registered tool
                 "page_id": page_id,
                 "tile_id": tile_id,
                 "title": tile.title,
+                "description": tile.description,
                 "metric": tile.metric,
                 "chart": tile.chart,
                 "chart_fields": {
@@ -878,6 +881,7 @@ def create_server(  # noqa: PLR0915 - one function body per registered tool
                         "stages",
                         "secondary_metric",
                         "metric_output",
+                        "scale_mode",
                         "lower_output",
                         "upper_output",
                         "value_format",
@@ -955,6 +959,7 @@ def create_server(  # noqa: PLR0915 - one function body per registered tool
                 "page_id": page_id,
                 "tile_id": tile_id,
                 "title": tile.title,
+                "description": tile.description,
                 "metric": tile.metric,
                 "provenance": provenance_records,
                 "freshness": freshness_label(

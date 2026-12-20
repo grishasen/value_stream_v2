@@ -106,6 +106,40 @@ def test_daily_template_on_temporal_region_column(service: authoring.CatalogAuth
     (page,) = preview["catalog"]["dashboards"]["dashboards"][0]["pages"]
     lines = [tile for tile in page["tiles"] if tile["chart"] == "line"]
     assert [(tile["id"], tile["color"]) for tile in lines] == [("daily_rows", "region")]
+    assert draft["next_call"]["arguments"]["require_descriptions"] is True
+    assert all(tile["description"] for tile in page["tiles"])
+    assert "region" in lines[0]["description"]
+    assert "event_time" in lines[0]["description"]
+
+
+def test_description_review_rejects_empty_metrics_and_title_only_tiles(
+    service: authoring.CatalogAuthoring,
+) -> None:
+    draft = service.create("data/sample.csv")
+    handle = draft["draft_id"]
+    metrics = draft["catalog"]["metrics"]
+    dashboards = draft["catalog"]["dashboards"]
+    metric = metrics["metrics"]["sample_Rows"]
+    tile = dashboards["dashboards"][0]["pages"][0]["tiles"][0]
+    metric["description"] = "  "
+    tile["description"] = "  ROWS "
+    sections = {"metrics": metrics, "dashboards": dashboards}
+    updated = service.update(handle, sections, draft["revision"])
+    prior = service.preview(handle)
+    assert prior["ok"]
+    review = service.preview(handle, require_descriptions=True, compact=True)
+    assert not review["ok"]
+    assert review["review_token"] is None
+    assert any("sample_Rows" in issue for issue in review["issues"])
+    assert any("sample_overview/overview/rows" in issue for issue in review["issues"])
+    with pytest.raises(ValueError, match="Preview"):
+        service.apply(handle, prior["review_token"])
+    metric["description"] = "Count every input row once, including repeat events."
+    tile["description"] = "Total source records in the selection across all regions."
+    service.update(handle, sections, updated["revision"])
+    corrected = service.preview(handle, require_descriptions=True)
+    assert corrected["ok"]
+    assert corrected["review_token"]
 
 
 def test_partial_catalog_is_not_silently_bootstrapped(tmp_path: Path) -> None:
@@ -200,6 +234,8 @@ def test_metric_descriptions_survive_replacement_and_review(
     metrics = load(service.workspace).metrics.metrics
     assert metrics["RecordsReceived"].description == edited_text
     assert metrics["sample_Rows"].description == ""
+    reopened = service.open_existing("sample")
+    assert service.preview(reopened["draft_id"], require_descriptions=True)["ok"]
 
 
 def test_structurally_invalid_update_leaves_draft_intact(

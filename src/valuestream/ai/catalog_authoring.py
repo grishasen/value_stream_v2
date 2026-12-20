@@ -22,7 +22,13 @@ from typing import Any
 import polars as pl
 import yaml
 
-from valuestream.ai.catalog_review import OpenSourceError, metric_context, sample_rate, scope_error
+from valuestream.ai.catalog_review import (
+    OpenSourceError,
+    description_issues,
+    metric_context,
+    sample_rate,
+    scope_error,
+)
 from valuestream.ai.catalog_templates import (
     METRIC_DESCRIPTION_GUIDE,
     OutcomeRules,
@@ -358,7 +364,7 @@ class CatalogAuthoring:
                 "interaction_metrics. For custom metrics and tiles consult catalog_authoring_help, "
                 "then use catalog_draft_update or catalog_draft_apply_operations with the current "
                 f"revision. For each new metric's description: {METRIC_DESCRIPTION_GUIDE} "
-                "Validate, preview the requested objects, then await approval to apply."
+                "Describe every tile. Preview with require_descriptions=true, then await approval to apply."
             )
             prompt = f"{instructions}\nBusiness requirements: {user_goals}"
             if include_studio_prompt:
@@ -628,6 +634,7 @@ class CatalogAuthoring:
             tiles = [op for op in operations if op["op"] == "set_tile"]
             preview_args = {
                 "draft_id": draft_id,
+                "require_descriptions": True,
                 "expected_metrics": sorted({op["tile"]["metric"] for op in tiles}),
                 "expected_tiles": [
                     f"{op['dashboard']}/{op['page']}/{op['tile']['id']}" for op in tiles
@@ -683,12 +690,19 @@ class CatalogAuthoring:
         expected_metrics: list[str] | None = None,
         expected_tiles: list[str] | None = None,
         compact: bool = False,
+        require_descriptions: bool = False,
     ) -> dict[str, Any]:
         with self.lock:
             draft = self._get(draft_id)
             self._assert_current(draft)
             sample: dict[str, Any] = {}
             ok, issues = self._validate(draft, sample=sample)
+            if require_descriptions:
+                missing_descriptions = description_issues(
+                    draft.base, draft.payload, draft.source_id
+                )
+                issues.extend(missing_descriptions)
+                ok = ok and not missing_descriptions
             outputs = _draft_outputs(draft)
             for label, expected in (("metrics", expected_metrics), ("tiles", expected_tiles)):
                 missing = set(expected or []).difference(outputs[label])
@@ -949,7 +963,11 @@ def _sample_baseline(
     payload["metrics"]["metrics"][metric_name] = {
         "processor": processor_id,
         "kind": "formula",
-        "description": f"Number of records from the {source_id} source in the selected scope.",
+        "description": (
+            f"Use {metric_name} for total record volume from {source_id}. Count all records "
+            "in the selected scope once per row, including repeated IDs and unclassified "
+            "outcomes. For distinct reach use a distinct count when available."
+        ),
         "expression": {"col": "Count"},
         "display": {"label": "Rows", "value_format": "integer"},
     }
@@ -969,6 +987,11 @@ def _sample_baseline(
                         {
                             "id": unique_artifact_id("rows", set(existing_ids)),
                             "title": "Rows",
+                            "description": (
+                                f"How many records are in the selected scope? {metric_name} "
+                                f"counts every row from {source_id}, including repeated IDs. "
+                                "Use this card for total volume across the selection."
+                            ),
                             "metric": metric_name,
                             "chart": "kpi_card",
                         }

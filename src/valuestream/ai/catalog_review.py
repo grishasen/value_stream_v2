@@ -43,6 +43,31 @@ def _owned_objects(payload: dict[str, Any]) -> dict[tuple[str, str], tuple[str, 
     }
 
 
+def description_issues(
+    base: dict[str, Any], candidate: dict[str, Any], source_id: str
+) -> list[str]:
+    """Check revised descriptions without imposing new requirements on untouched objects."""
+    before = _owned_objects(base)
+    issues = []
+    for (kind, name), (owner, item) in _owned_objects(candidate).items():
+        if kind not in {"metric", "tile"} or owner != source_id:
+            continue
+        if before.get((kind, name)) == (owner, item):
+            continue
+        label = item.get("title") or (item.get("display") or {}).get("label")
+        description = " ".join(item.get("description", "").split()).casefold()
+        if description in {
+            " ".join(value.split()).casefold()
+            for value in ("", name, item.get("id"), label, item.get("metric"))
+            if isinstance(value, str)
+        }:
+            issues.append(
+                f"{kind} {name!r} needs a description beyond its name or title. "
+                "Explain when to use it, the population and how to interpret the output."
+            )
+    return issues
+
+
 def scope_error(
     base: dict[str, Any], candidate: dict[str, Any], source_id: str, issues: list[str]
 ) -> ValueError:

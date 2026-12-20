@@ -97,7 +97,9 @@ class TilePayload(RowPayload):
     dashboard_id: str
     page_id: str
     tile_id: str
+    description: str
     chart: str
+    chart_fields: dict[str, Any]
     applied_filters: dict[str, Any]
     ignored_filters: list[str]
     overridden_filters: dict[str, Any]
@@ -109,6 +111,7 @@ class KpiPayload(ToolPayload):
     dashboard_id: str
     page_id: str
     tile_id: str
+    description: str
     value: float | int | str
     value_column: str
     delta: float | int | None
